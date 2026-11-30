@@ -211,6 +211,24 @@ instead of ``except (SomeError,):``.
 **B014**: Redundant exception types in ``except (Exception, TypeError):``.
 Write ``except Exception:``, which catches exactly the same exceptions.
 
+.. code-block:: python
+
+    from pathlib import Path
+
+    # Avoid: FileNotFoundError is already a subclass of OSError.
+    try:
+        text = Path("config.txt").read_text()
+    except (OSError, FileNotFoundError):
+        text = ""
+
+    # Prefer: catch OSError once, including its subclasses.
+    try:
+        text = Path("config.txt").read_text()
+    except OSError:
+        text = ""
+
+More examples: `B014 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b014.py>`_.
+
 .. _B015:
 
 **B015**: Pointless comparison. This comparison does nothing but
@@ -279,6 +297,25 @@ which is an unassigned tuple. Simply remove the comma to clear the error.
 ``async_lru.alru_cache`` on methods can lead to memory leaks. The cache may
 retain instance references, preventing garbage collection. This is also checked
 on ``async def`` methods, where ``alru_cache`` is typically used.
+
+.. code-block:: python
+
+    from functools import cache
+
+    # Avoid: cached keys include self and keep Normalizer instances alive.
+    class Normalizer:
+        @cache
+        def normalize(self, text):
+            return text.casefold()
+
+    # Prefer: when the result is independent of self, cache a static method.
+    class Normalizer:
+        @staticmethod
+        @cache
+        def normalize(text):
+            return text.casefold()
+
+More examples: `B019 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b019.py>`_.
 
 .. _B020:
 
