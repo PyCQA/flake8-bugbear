@@ -201,6 +201,9 @@ To silence an exception, do it explicitly in the ``except`` block. To properly u
 a ``break``, ``continue`` or ``return`` refactor your code so these statements are not
 in the ``finally`` block.
 
+.. The Avoid example intentionally triggers SyntaxWarning on Python 3.14+.
+
+.. rstcheck: ignore-next-code-block
 .. code-block:: python
 
     # Avoid: return in finally overrides the result and suppresses errors.
@@ -209,6 +212,8 @@ in the ``finally`` block.
             return int(text)
         finally:
             return 0
+
+.. code-block:: python
 
     # Prefer: handle the intended error explicitly.
     def parse_count(text):
