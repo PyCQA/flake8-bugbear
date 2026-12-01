@@ -201,6 +201,29 @@ To silence an exception, do it explicitly in the ``except`` block. To properly u
 a ``break``, ``continue`` or ``return`` refactor your code so these statements are not
 in the ``finally`` block.
 
+.. The Avoid example intentionally triggers SyntaxWarning on Python 3.14+.
+
+.. rstcheck: ignore-next-code-block
+.. code-block:: python
+
+    # Avoid: return in finally overrides the result and suppresses errors.
+    def parse_count(text):
+        try:
+            return int(text)
+        finally:
+            return 0
+
+.. code-block:: python
+
+    # Prefer: handle the intended error explicitly.
+    def parse_count(text):
+        try:
+            return int(text)
+        except ValueError:
+            return 0
+
+More examples: `B012 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b012.py>`_.
+
 .. _B013:
 
 **B013**: A length-one tuple literal is redundant.  Write ``except SomeError:``
@@ -320,6 +343,20 @@ More examples: `B019 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 .. _B020:
 
 **B020**: Loop control variable overrides iterable it iterates
+
+.. code-block:: python
+
+    # Avoid: the loop overwrites the list with its final item.
+    items = [1, 2, 3]
+    for items in items:
+        print(items)
+
+    # Prefer: use a separate name for each item.
+    items = [1, 2, 3]
+    for item in items:
+        print(item)
+
+More examples: `B020 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b020.py>`_.
 
 .. _B021:
 
@@ -789,6 +826,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
 * B910: also report ``collections.defaultdict(int)``, including when
