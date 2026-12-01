@@ -3622,8 +3622,10 @@ class BugBearVisitor(ast.NodeVisitor):
         func = node.func
         is_defaultdict = (
             isinstance(func, ast.Name)
-            and func.id == "defaultdict"
-            and self._bare_name_is_from("collections", "defaultdict", module_level=True)
+            and self._imported_name("collections", func.id) == "defaultdict"
+            and self._bare_name_is_from(
+                "collections", "defaultdict", module_level=True, local=func.id
+            )
         ) or (
             isinstance(func, ast.Attribute)
             and func.attr == "defaultdict"
