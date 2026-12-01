@@ -1,10 +1,11 @@
 """
 Should emit:
-B910 - on lines 10, 16
+B910 - on lines 11, 17
 """
 
 # defaultdict() imported from collections under another name is collections.defaultdict.
 from collections import defaultdict as dd
+
 from more_collections import defaultdict as mdd
 
 _ = dd(int)  # B910: 4
