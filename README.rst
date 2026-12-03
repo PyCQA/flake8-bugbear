@@ -367,8 +367,8 @@ as a joined string rather than a docstring.
 
 **B022**: No arguments passed to `contextlib.suppress`.
 No exceptions will be suppressed and therefore this context manager is redundant.
-N.B. this rule currently does not flag `suppress` calls to avoid potential false
-positives due to similarly named user-defined functions.
+Bare `suppress` calls are only flagged when imported from `contextlib` (and not
+shadowed), avoiding false positives on similarly named user-defined functions.
 
 .. _B023:
 
@@ -826,6 +826,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B022, B028, B034: recognize module aliases and names imported from
+  ``contextlib``, ``warnings`` and ``re`` (including ``from ... import ... as ...``),
+  unless shadowed (#357).
 * README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.

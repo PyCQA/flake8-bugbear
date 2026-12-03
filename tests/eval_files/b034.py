@@ -26,5 +26,5 @@ re.split(" ", "a a a a", maxsplit=2)
 re.split(" ", "a a a a", maxsplit=2, flags=re.I)
 
 
-# not covered
-sub("a", "b", "aaa", re.IGNORECASE)
+# covered via from-import
+sub("a", "b", "aaa", re.IGNORECASE) # B034: 21, "sub", "count"
