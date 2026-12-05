@@ -3719,7 +3719,7 @@ class B909Checker(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _track_subscript_assignments(
-        self, node: ast.Assign | ast.AnnAssign, targets: list[ast.expr]
+        self, node: ast.Assign | ast.AnnAssign | ast.AugAssign, targets: list[ast.expr]
     ) -> None:
         if not self.check_subscript_assignments:
             return
@@ -3759,6 +3759,8 @@ class B909Checker(ast.NodeVisitor):
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         if _to_name_str(node.target) == self.name:
             self.mutations[self._conditional_block].append(node)
+        else:
+            self._track_subscript_assignments(node, [node.target])
         self.generic_visit(node)
 
     def visit_Delete(self, node: ast.Delete) -> None:
