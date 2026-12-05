@@ -1769,13 +1769,7 @@ class BugBearVisitor(ast.NodeVisitor):
         self.add_error("B015", node)
 
     def check_for_b016(self, node: ast.Raise) -> None:
-        if isinstance(node.exc, ast.JoinedStr) or (
-            isinstance(node.exc, ast.Constant)
-            and (
-                isinstance(node.exc.value, (int, float, complex, str, bool))
-                or node.exc.value is None
-            )
-        ):
+        if isinstance(node.exc, (ast.JoinedStr, ast.Constant)):
             self.add_error("B016", node)
 
     def check_for_b017(self, node: ast.With) -> None:
