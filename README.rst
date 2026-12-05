@@ -705,6 +705,16 @@ is usually a missing comma. To concatenate on purpose, join the strings with ``+
 or wrap them in parentheses: ``["a", ("b" "c")]``. Strings that continue on the next
 line, and concatenations that are not inside brackets, are not reported.
 
+.. _B915:
+
+**B915**: Repetition of a list or tuple literal containing a mutable element, as in
+``[[0] * columns] * rows``. Each repeated element refers to the same object,
+so changing one row changes the others. Use a comprehension such as
+``[[0] * columns for _ in range(rows)]`` to create independent rows.
+This optional check recognizes literal containers and comprehensions as elements,
+including mutable elements inside tuples. It does not infer the types of names or calls.
+Repetition by a literal integer of one or less is not reported.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -826,6 +836,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B915: Add an optional check for repeated mutable elements in lists and tuples.
 * README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
