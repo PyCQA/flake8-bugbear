@@ -826,6 +826,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B903: only suggest a data class when the initializer assigns directly to the instance.
 * README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
