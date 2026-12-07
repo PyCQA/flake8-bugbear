@@ -869,6 +869,9 @@ UNRELEASED
   (``zip, map = ...``), ``for`` loop or ``with ... as`` rebinds them.
 * B909: don't report mutations through the loop iterable's name after it is
   bound to a new container, e.g. ``items = []`` inside ``for item in items:``.
+* B023: don't flag a nested function that uses a parameter or local variable of
+  the function it is defined in, e.g. ``(lambda x: lambda: x)(x)`` or a
+  ``def make(x):`` factory that returns an inner function using ``x``.
 
 26.11.22
 ~~~~~~~~
