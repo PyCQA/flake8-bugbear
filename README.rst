@@ -827,7 +827,7 @@ UNRELEASED
 ~~~~~~~~~~
 
 * B909: detect augmented assignments to subscripts and slices of the loop iterable.
-
+* B016: report byte literals and ellipsis in raise statements.
 * README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
