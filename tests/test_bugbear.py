@@ -332,13 +332,20 @@ class BugbearTestCase(unittest.TestCase):
             path = Path(dirname) / "t.py"
             path.write_text(source)
             result = subprocess.run(
-                [sys.executable, "-m", "flake8", "--select=B914", str(path)],
+                [
+                    sys.executable,
+                    "-m",
+                    "flake8",
+                    "--select=B914",
+                    "--format=%(row)d:%(col)d",
+                    str(path),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
             )
         self.assertEqual(
-            [line.split(":")[1:3] for line in result.stdout.splitlines()],
+            [line.split(":") for line in result.stdout.splitlines()],
             [["9", "5"]],
         )
 

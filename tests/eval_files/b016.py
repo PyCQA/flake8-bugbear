@@ -1,6 +1,6 @@
 """
 Should emit:
-B016 - on lines 6, 7, 8, and 10
+B016 - on the marked lines
 """
 
 raise False  # B016: 0
@@ -12,3 +12,7 @@ raise Exception(False)
 raise Exception(1)
 raise Exception("string")
 raise Exception(f"fstring {fstring}")
+raise b"bytes"  # B016: 0
+raise ...  # B016: 0
+raise Exception(b"bytes")
+raise Exception(...)
