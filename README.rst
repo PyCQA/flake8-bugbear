@@ -837,6 +837,9 @@ UNRELEASED
   imported from it under another name.
 * B031, B905, B911: recognize names imported from ``itertools`` under another
   name, e.g. ``bt()`` after ``from itertools import batched as bt``.
+* B031, B905, B910, B911, B912, B913: don't treat ``zip``, ``defaultdict`` and
+  the other checked names as the originals once a module-level unpacking
+  (``zip, map = ...``), ``for`` loop or ``with ... as`` rebinds them.
 
 26.11.22
 ~~~~~~~~

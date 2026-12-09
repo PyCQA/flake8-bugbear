@@ -812,7 +812,8 @@ def _binds_from_source(
 def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
     """Whether a module-level ``stmt`` itself binds ``name`` to something else.
 
-    ``name = name`` keeps the binding it had.
+    That includes unpacking (``name, other = ...``), a ``for`` target and a
+    ``with ... as`` target. ``name = name`` keeps the binding it had.
     """
     if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return stmt.name == name
@@ -821,6 +822,14 @@ def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
             (alias.asname or alias.name.split(".", 1)[0]) == name
             for alias in stmt.names
         )
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        return name in names_from_assignments(stmt.target)
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return any(
+            name in names_from_assignments(item.optional_vars)
+            for item in stmt.items
+            if item.optional_vars is not None
+        )
     if isinstance(stmt, ast.Assign):
         targets, value = stmt.targets, stmt.value
     elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
@@ -828,7 +837,7 @@ def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
     else:
         return False
     return not (isinstance(value, ast.Name) and value.id == name) and any(
-        isinstance(t, ast.Name) and t.id == name for t in targets
+        name in names_from_assignments(t) for t in targets
     )
 
 
