@@ -2755,12 +2755,22 @@ class BugBearVisitor(ast.NodeVisitor):
             # only classes with *just* an __init__ method are interesting
             return
 
-        # all the __init__ function does is a series of assignments to attributes
-        for stmt in body[0].body:
+        init = body[0]
+        positional = init.args.posonlyargs or init.args.args
+        if not positional or any(
+            self.find_decorator_name(d) in {"staticmethod", "classmethod"}
+            for d in init.decorator_list
+        ):
+            return
+        # Only direct assignments to the new instance describe its stored fields.
+        for stmt in init.body:
             if not isinstance(stmt, ast.Assign):
                 return
             targets = stmt.targets
             if len(targets) > 1 or not isinstance(targets[0], ast.Attribute):
+                return
+            receiver = targets[0].value
+            if not isinstance(receiver, ast.Name) or receiver.id != positional[0].arg:
                 return
             if not isinstance(stmt.value, ast.Name):
                 return

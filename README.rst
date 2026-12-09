@@ -826,6 +826,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B903: only suggest a data class when the initializer assigns directly to the instance.
 * B909: detect augmented assignments to subscripts and slices of the loop iterable.
 * B016: report byte literals and ellipsis in raise statements.
 * README: add Avoid/Prefer code examples for B012 and B020.
