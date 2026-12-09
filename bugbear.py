@@ -945,6 +945,74 @@ def _module_name_is_from(module: ast.Module, source: str, name: str) -> bool:
     return not bound or _module_binding_is_from(module, source, name)
 
 
+def _function_arg_names(args: ast.arguments) -> set[str]:
+    names = {arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+    if args.vararg is not None:
+        names.add(args.vararg.arg)
+    if args.kwarg is not None:
+        names.add(args.kwarg.arg)
+    return names
+
+
+def _scope_binding_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """Nodes in ``node`` evaluated in its scope, skipping bare annotations."""
+    if isinstance(node, ast.AnnAssign) and node.value is None:
+        yield from _scope_binding_nodes(node.annotation)
+        if not isinstance(node.target, ast.Name):
+            yield from _scope_binding_nodes(node.target)
+        return
+    yield node
+    if not isinstance(
+        node,
+        FUNCTION_NODES
+        + (ast.ClassDef, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp),
+    ):
+        for child in ast.iter_child_nodes(node):
+            yield from _scope_binding_nodes(child)
+
+
+def _node_binds_local(node: ast.AST, local: str) -> bool:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return node.name == local
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return any(
+            alias.name != "*" and (alias.asname or alias.name.split(".", 1)[0]) == local
+            for alias in node.names
+        )
+    if isinstance(node, ast.Name):
+        return node.id == local and isinstance(node.ctx, (ast.Store, ast.Del))
+    if isinstance(node, (ast.MatchAs, ast.MatchStar, ast.ExceptHandler)):
+        return node.name == local
+    return isinstance(node, ast.MatchMapping) and node.rest == local
+
+
+def _body_shadow_state(
+    body: list[ast.stmt],
+    source: str,
+    name: str,
+    local: str,
+    source_modules: set[str],
+    initial: bool,
+) -> bool:
+    scoped_nodes = [list(_scope_binding_nodes(stmt)) for stmt in body]
+    if any(
+        isinstance(node, ast.Global) and local in node.names
+        for nodes in scoped_nodes
+        for node in nodes
+    ):
+        return False
+    shadowed = initial
+    for nodes in scoped_nodes:
+        if any(
+            _binds_from_source(node, source, name, source_modules, local)
+            for node in nodes
+        ):
+            shadowed = False
+        elif any(_node_binds_local(node, local) for node in nodes):
+            shadowed = True
+    return shadowed
+
+
 def _b915_mutable_element(node: ast.expr) -> bool:
     if isinstance(
         node, (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
@@ -2473,6 +2541,65 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return node.id in self._module_names[source]
 
+    def _is_locally_shadowed(self, source: str, name: str, local: str) -> bool:
+        """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``."""
+        if len(self.contexts) <= 1:
+            return False
+        module = self.contexts[0].node
+        source_modules = (
+            self._module_names.setdefault(source, _module_import_names(module, source))
+            if isinstance(module, ast.Module)
+            else set()
+        )
+        shadowed = False
+        last_idx = len(self.contexts) - 1
+        for idx, context in enumerate(self.contexts[1:], start=1):
+            scope = context.node
+            if isinstance(scope, ast.ClassDef):
+                if idx == last_idx:
+                    shadowed = _body_shadow_state(
+                        scope.body, source, name, local, source_modules, shadowed
+                    )
+            elif isinstance(
+                scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+            ):
+                if any(
+                    local in names_from_assignments(gen.target)
+                    for gen in scope.generators
+                ):
+                    shadowed = True
+            elif isinstance(scope, FUNCTION_NODES):
+                if local in _function_arg_names(scope.args):
+                    shadowed = True
+                if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    shadowed = _body_shadow_state(
+                        scope.body, source, name, local, source_modules, shadowed
+                    )
+        return shadowed
+
+    def _call_from_module(
+        self, func: ast.expr, source: str, names: set[str]
+    ) -> str | None:
+        """Name in ``names`` that ``func`` resolves to on ``source``, else ``None``.
+
+        Matches ``<source>.<name>`` (including ``import <source> as ...``) and
+        a bare ``<local>`` explicitly bound from ``<source>`` when neither a
+        later module-level binding nor an enclosing scope replaces it.
+        """
+        if isinstance(func, ast.Attribute) and self._is_module_name(func.value, source):
+            return func.attr if func.attr in names else None
+        if isinstance(func, ast.Name):
+            name = self._imported_name(source, func.id)
+            if (
+                name in names
+                and self._bare_name_is_from(
+                    source, name, module_level=True, unbound=False, local=func.id
+                )
+                and not self._is_locally_shadowed(source, name, func.id)
+            ):
+                return name
+        return None
+
     def check_for_b031(self, loop_node: ast.For) -> None:  # noqa: C901
         """Check that `itertools.groupby` isn't iterated over more than once.
 
@@ -2916,10 +3043,10 @@ class BugBearVisitor(ast.NodeVisitor):
             item_context = item.context_expr
             if (
                 isinstance(item_context, ast.Call)
-                and isinstance(item_context.func, ast.Attribute)
-                and isinstance(item_context.func.value, ast.Name)
-                and item_context.func.value.id == "contextlib"
-                and item_context.func.attr == "suppress"
+                and self._call_from_module(
+                    item_context.func, "contextlib", {"suppress"}
+                )
+                == "suppress"
                 and len(item_context.args) == 0
             ):
                 self.add_error("B022", node)
@@ -3018,17 +3145,10 @@ class BugBearVisitor(ast.NodeVisitor):
         """
         if not isinstance(node, ast.Call):
             return False
-        if isinstance(node.func, ast.Attribute) and self._is_module_name(
-            node.func.value, "itertools"
-        ):
-            name = node.func.attr
-        elif isinstance(node.func, ast.Name):
-            name = self._imported_name("itertools", node.func.id)
-            if name not in {"count", "cycle", "repeat"} or not self._bare_name_is_from(
-                "itertools", name, module_level=True, unbound=False, local=node.func.id
-            ):
-                return False
-        else:
+        name = self._call_from_module(
+            node.func, "itertools", {"count", "cycle", "repeat"}
+        )
+        if name is None:
             return False
         if name in {"cycle", "count"}:
             return True
@@ -3337,10 +3457,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b028(self, node: ast.Call) -> None:
         if (
-            isinstance(node.func, ast.Attribute)
-            and node.func.attr == "warn"
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "warnings"
+            self._call_from_module(node.func, "warnings", {"warn"}) == "warn"
             and not any(kw.arg == "stacklevel" for kw in node.keywords)
             and all(
                 kw.arg != "skip_file_prefixes"
@@ -3395,20 +3512,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 seen.add(value)
 
     def check_for_b034(self, node: ast.Call) -> None:
-        if not isinstance(node.func, ast.Attribute):
-            return
-        func = node.func
-        if not isinstance(func.value, ast.Name) or func.value.id != "re":
+        name = self._call_from_module(node.func, "re", {"sub", "subn", "split"})
+        if name is None:
             return
 
         def check(num_args: int, param_name: str) -> None:
             if len(node.args) > num_args:
                 arg = node.args[num_args]
-                self.add_error("B034", arg, func.attr, param_name)
+                self.add_error("B034", arg, name, param_name)
 
-        if func.attr in ("sub", "subn"):
+        if name in ("sub", "subn"):
             check(3, "count")
-        elif func.attr == "split":
+        elif name == "split":
             check(2, "maxsplit")
 
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex

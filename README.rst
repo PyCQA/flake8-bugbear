@@ -367,8 +367,8 @@ as a joined string rather than a docstring.
 
 **B022**: No arguments passed to `contextlib.suppress`.
 No exceptions will be suppressed and therefore this context manager is redundant.
-N.B. this rule currently does not flag `suppress` calls to avoid potential false
-positives due to similarly named user-defined functions.
+Bare `suppress` calls are only flagged when imported from `contextlib` (and not
+shadowed), avoiding false positives on similarly named user-defined functions.
 
 .. _B023:
 
@@ -836,6 +836,12 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B022, B028, B034: recognize module aliases and names imported from
+  ``contextlib``, ``warnings`` and ``re`` (including ``from ... import ... as ...``),
+  unless shadowed (#357).
+* B905: a parameter or local variable named like an ``itertools`` import
+  (``count``, ``cycle``, ``repeat``) is no longer taken for the infinite
+  iterator.
 * B915: Add an optional check for repeated mutable elements in lists and tuples.
 * B903: only suggest a data class when the initializer assigns directly to the instance.
 * B909: detect augmented assignments to subscripts and slices of the loop iterable.
