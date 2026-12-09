@@ -945,6 +945,37 @@ def _module_name_is_from(module: ast.Module, source: str, name: str) -> bool:
     return not bound or _module_binding_is_from(module, source, name)
 
 
+def _b915_mutable_element(node: ast.expr) -> bool:
+    if isinstance(
+        node, (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
+    ):
+        return True
+    if isinstance(node, ast.Tuple):
+        return any(_b915_mutable_element(element) for element in node.elts)
+    # A repeated list is still mutable, including an empty one.
+    return (
+        isinstance(node, ast.BinOp)
+        and isinstance(node.op, ast.Mult)
+        and (isinstance(node.left, ast.List) or isinstance(node.right, ast.List))
+    )
+
+
+def _b915_can_repeat(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, int) and node.value > 1
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, (ast.UAdd, ast.USub))
+        and isinstance(node.operand, ast.Constant)
+    ):
+        value = node.operand.value
+        return (
+            isinstance(value, int)
+            and (value if isinstance(node.op, ast.UAdd) else -value) > 1
+        )
+    return True
+
+
 @define
 class BugBearVisitor(ast.NodeVisitor):
     filename: str = field()
@@ -1172,6 +1203,18 @@ class BugBearVisitor(ast.NodeVisitor):
         imports = self._b008_binding_imports()
         if imports is not None and node.name is not None:
             self._b008_shadow_bindings((node.name,), imports)
+
+    def visit_BinOp(self, node: ast.BinOp) -> None:
+        if isinstance(node.op, ast.Mult):
+            for sequence, count in ((node.left, node.right), (node.right, node.left)):
+                if (
+                    isinstance(sequence, (ast.List, ast.Tuple))
+                    and _b915_can_repeat(count)
+                    and any(_b915_mutable_element(element) for element in sequence.elts)
+                ):
+                    self.add_error("B915", node)
+                    break
+        self.generic_visit(node)
 
     def visit_UAdd(self, node: ast.UAdd) -> None:
         trailing_nodes = list(map(type, self.node_window[-4:]))
@@ -4831,6 +4874,12 @@ error_codes = {
             "Join the strings with `+`, or wrap them in parentheses if this is intended."
         )
     ),
+    "B915": Error(
+        message=(
+            "B915 Repeated mutable element in a list or tuple. "
+            "Use a comprehension to create independent elements."
+        )
+    ),
     "B950": Error(message="B950 line too long ({} > {} characters)"),
 }
 
@@ -4849,5 +4898,6 @@ disabled_by_default = [
     "B912",
     "B913",
     "B914",
+    "B915",
     "B950",
 ]
