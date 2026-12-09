@@ -705,6 +705,16 @@ is usually a missing comma. To concatenate on purpose, join the strings with ``+
 or wrap them in parentheses: ``["a", ("b" "c")]``. Strings that continue on the next
 line, and concatenations that are not inside brackets, are not reported.
 
+.. _B915:
+
+**B915**: Repetition of a list or tuple literal containing a mutable element, as in
+``[[0] * columns] * rows``. Each repeated element refers to the same object,
+so changing one row changes the others. Use a comprehension such as
+``[[0] * columns for _ in range(rows)]`` to create independent rows.
+This optional check recognizes literal containers and comprehensions as elements,
+including mutable elements inside tuples. It does not infer the types of names or calls.
+Repetition by a literal integer of one or less is not reported.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -829,6 +839,10 @@ UNRELEASED
 * B022, B028, B034: recognize module aliases and names imported from
   ``contextlib``, ``warnings`` and ``re`` (including ``from ... import ... as ...``),
   unless shadowed (#357).
+* B915: Add an optional check for repeated mutable elements in lists and tuples.
+* B903: only suggest a data class when the initializer assigns directly to the instance.
+* B909: detect augmented assignments to subscripts and slices of the loop iterable.
+* B016: report byte literals and ellipsis in raise statements.
 * README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
@@ -837,6 +851,9 @@ UNRELEASED
   imported from it under another name.
 * B031, B905, B911: recognize names imported from ``itertools`` under another
   name, e.g. ``bt()`` after ``from itertools import batched as bt``.
+* B031, B905, B910, B911, B912, B913: don't treat ``zip``, ``defaultdict`` and
+  the other checked names as the originals once a module-level unpacking
+  (``zip, map = ...``), ``for`` loop or ``with ... as`` rebinds them.
 
 26.11.22
 ~~~~~~~~

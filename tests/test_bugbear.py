@@ -68,10 +68,27 @@ def test_eval(
         errors = [
             e
             for e in bbc.run()
-            if (test.startswith(e[2][:4]) or e[2][:4] not in ("B914", "B950"))
+            if (test.startswith(e[2][:4]) or e[2][:4] not in ("B914", "B915", "B950"))
         ]
     errors.sort()
     assert errors == tuple_expected
+
+
+@pytest.mark.parametrize(
+    "selection, expected_count",
+    [([], 0), (["--select=B915"], 1), (["--extend-select=B915"], 1)],
+)
+def test_b915_selection(tmp_path, selection, expected_count):
+    path = tmp_path / "repeated.py"
+    path.write_text("grid = [[0] * 3] * 3\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "flake8", "--isolated", *selection, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == bool(expected_count), result.stderr
+    assert result.stdout.count("B915") == expected_count
 
 
 def _parse_eval_file(test: str, content: str) -> tuple[list[error], Namespace | None]:
@@ -332,13 +349,20 @@ class BugbearTestCase(unittest.TestCase):
             path = Path(dirname) / "t.py"
             path.write_text(source)
             result = subprocess.run(
-                [sys.executable, "-m", "flake8", "--select=B914", str(path)],
+                [
+                    sys.executable,
+                    "-m",
+                    "flake8",
+                    "--select=B914",
+                    "--format=%(row)d:%(col)d",
+                    str(path),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
             )
         self.assertEqual(
-            [line.split(":")[1:3] for line in result.stdout.splitlines()],
+            [line.split(":") for line in result.stdout.splitlines()],
             [["9", "5"]],
         )
 
