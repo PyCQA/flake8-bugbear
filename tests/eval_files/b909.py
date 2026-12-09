@@ -85,6 +85,27 @@ for elem in a.some_list:
     del a.some_list[2] # B909: 4
 
 
+# Augmented subscript assignments can resize the iterable, too.
+for elem in some_list:
+    some_list[1:2] += [elem, elem]  # B909: 4
+    some_list[1:2] *= 2  # B909: 4
+    some_list[0] += elem  # B909: 4
+    some_other_list[1:2] += [elem]
+
+for key in mydicts:
+    mydicts[key] |= {"foo": 1}
+
+for key, value in mydicts.items():
+    mydicts[key] += value
+
+for elem in a.some_list:
+    a.some_list[1:2] += [elem]  # B909: 4
+
+for elem in some_list:
+    some_list[1:2] += [elem]
+    break
+
+
 # Augassign
 
 foo = [1, 2, 3]
