@@ -837,6 +837,9 @@ UNRELEASED
 ~~~~~~~~~~
 
 * B915: Add an optional check for repeated mutable elements in lists and tuples.
+* B903: only suggest a data class when the initializer assigns directly to the instance.
+* B909: detect augmented assignments to subscripts and slices of the loop iterable.
+* B016: report byte literals and ellipsis in raise statements.
 * README: add Avoid/Prefer code examples for B012 and B020.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
@@ -845,6 +848,9 @@ UNRELEASED
   imported from it under another name.
 * B031, B905, B911: recognize names imported from ``itertools`` under another
   name, e.g. ``bt()`` after ``from itertools import batched as bt``.
+* B031, B905, B910, B911, B912, B913: don't treat ``zip``, ``defaultdict`` and
+  the other checked names as the originals once a module-level unpacking
+  (``zip, map = ...``), ``for`` loop or ``with ... as`` rebinds them.
 
 26.11.22
 ~~~~~~~~

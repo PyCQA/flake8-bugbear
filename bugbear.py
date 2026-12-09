@@ -812,7 +812,8 @@ def _binds_from_source(
 def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
     """Whether a module-level ``stmt`` itself binds ``name`` to something else.
 
-    ``name = name`` keeps the binding it had.
+    That includes unpacking (``name, other = ...``), a ``for`` target and a
+    ``with ... as`` target. ``name = name`` keeps the binding it had.
     """
     if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return stmt.name == name
@@ -821,6 +822,14 @@ def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
             (alias.asname or alias.name.split(".", 1)[0]) == name
             for alias in stmt.names
         )
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        return name in names_from_assignments(stmt.target)
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return any(
+            name in names_from_assignments(item.optional_vars)
+            for item in stmt.items
+            if item.optional_vars is not None
+        )
     if isinstance(stmt, ast.Assign):
         targets, value = stmt.targets, stmt.value
     elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
@@ -828,7 +837,7 @@ def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
     else:
         return False
     return not (isinstance(value, ast.Name) and value.id == name) and any(
-        isinstance(t, ast.Name) and t.id == name for t in targets
+        name in names_from_assignments(t) for t in targets
     )
 
 
@@ -1812,13 +1821,7 @@ class BugBearVisitor(ast.NodeVisitor):
         self.add_error("B015", node)
 
     def check_for_b016(self, node: ast.Raise) -> None:
-        if isinstance(node.exc, ast.JoinedStr) or (
-            isinstance(node.exc, ast.Constant)
-            and (
-                isinstance(node.exc.value, (int, float, complex, str, bool))
-                or node.exc.value is None
-            )
-        ):
+        if isinstance(node.exc, (ast.JoinedStr, ast.Constant)):
             self.add_error("B016", node)
 
     def check_for_b017(self, node: ast.With) -> None:
@@ -2804,12 +2807,22 @@ class BugBearVisitor(ast.NodeVisitor):
             # only classes with *just* an __init__ method are interesting
             return
 
-        # all the __init__ function does is a series of assignments to attributes
-        for stmt in body[0].body:
+        init = body[0]
+        positional = init.args.posonlyargs or init.args.args
+        if not positional or any(
+            self.find_decorator_name(d) in {"staticmethod", "classmethod"}
+            for d in init.decorator_list
+        ):
+            return
+        # Only direct assignments to the new instance describe its stored fields.
+        for stmt in init.body:
             if not isinstance(stmt, ast.Assign):
                 return
             targets = stmt.targets
             if len(targets) > 1 or not isinstance(targets[0], ast.Attribute):
+                return
+            receiver = targets[0].value
+            if not isinstance(receiver, ast.Name) or receiver.id != positional[0].arg:
                 return
             if not isinstance(stmt.value, ast.Name):
                 return
@@ -3302,17 +3315,15 @@ class BugBearVisitor(ast.NodeVisitor):
                     format_specifier = re.sub(r"\.\d*", "", format_specifier)
 
                     # skip if any invalid characters in format spec
-                    invalid_characters = "".join(
-                        (
-                            "=",  # align character only valid for numerics
-                            "+- ",  # sign
-                            "0123456789",  # width digits
-                            "z",  # coerce negative zero floating point to positive
-                            "#",  # alternate form
-                            "_,",  # thousands grouping
-                            "bcdeEfFgGnoxX%",  # various number specifiers
-                        )
-                    )
+                    invalid_characters = "".join((
+                        "=",  # align character only valid for numerics
+                        "+- ",  # sign
+                        "0123456789",  # width digits
+                        "z",  # coerce negative zero floating point to positive
+                        "#",  # alternate form
+                        "_,",  # thousands grouping
+                        "bcdeEfFgGnoxX%",  # various number specifiers
+                    ))
                     if set(format_specifier).intersection(invalid_characters):
                         current_mark = variable = None
                         continue
@@ -3762,7 +3773,7 @@ class B909Checker(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _track_subscript_assignments(
-        self, node: ast.Assign | ast.AnnAssign, targets: list[ast.expr]
+        self, node: ast.Assign | ast.AnnAssign | ast.AugAssign, targets: list[ast.expr]
     ) -> None:
         if not self.check_subscript_assignments:
             return
@@ -3802,6 +3813,8 @@ class B909Checker(ast.NodeVisitor):
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         if _to_name_str(node.target) == self.name:
             self.mutations[self._conditional_block].append(node)
+        else:
+            self._track_subscript_assignments(node, [node.target])
         self.generic_visit(node)
 
     def visit_Delete(self, node: ast.Delete) -> None:
