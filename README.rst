@@ -833,6 +833,11 @@ MIT
 Change Log
 ----------
 
+UNRELEASED
+~~~~~~~~~~
+
+* B909: allow mutating the loop iterable on a path that immediately returns.
+
 26.12.10
 ~~~~~~~~
 
