@@ -3877,15 +3877,47 @@ class B909Checker(ast.NodeVisitor):
             list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call],
         ] = defaultdict(list)
         self._conditional_block = 0
+        # whether the name now refers to another object than the loop's iterable
+        self._iterable_rebound = False
+
+    def _add_mutation(
+        self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call
+    ) -> None:
+        if not self._iterable_rebound:
+            self.mutations[self._conditional_block].append(node)
+
+    def _rebinds_iterable(self, targets: list[ast.expr], value: ast.expr) -> bool:
+        # only a new container is known not to be the iterable itself
+        new_container = isinstance(
+            value,
+            (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp),
+        ) or (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id in ("list", "dict", "set", "sorted")
+        )
+        return new_container and any(
+            _to_name_str(target) == self.name for target in targets
+        )
+
+    def generic_visit(self, node: ast.AST) -> None:
+        # a rebinding in a nested block may not run, so it ends with the block
+        iterable_rebound = self._iterable_rebound
+        super().generic_visit(node)
+        self._iterable_rebound = iterable_rebound
 
     def visit_Assign(self, node: ast.Assign) -> None:
         self._track_subscript_assignments(node, node.targets)
         self.generic_visit(node)
+        if self._rebinds_iterable(node.targets, node.value):
+            self._iterable_rebound = True
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         if node.value is not None:
             self._track_subscript_assignments(node, [node.target])
         self.generic_visit(node)
+        if node.value is not None and self._rebinds_iterable([node.target], node.value):
+            self._iterable_rebound = True
 
     def _track_subscript_assignments(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign, targets: list[ast.expr]
@@ -3913,7 +3945,7 @@ class B909Checker(ast.NodeVisitor):
                     )
                 ):
                     # report the statement once, however many targets it mutates
-                    self.mutations[self._conditional_block].append(node)
+                    self._add_mutation(node)
                     return
 
     def _unpack_targets(self, target: ast.expr) -> Iterator[ast.expr]:
@@ -3927,7 +3959,7 @@ class B909Checker(ast.NodeVisitor):
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         if _to_name_str(node.target) == self.name:
-            self.mutations[self._conditional_block].append(node)
+            self._add_mutation(node)
         else:
             self._track_subscript_assignments(node, [node.target])
         self.generic_visit(node)
@@ -3940,7 +3972,7 @@ class B909Checker(ast.NodeVisitor):
             for target in node.targets
             for delete_target in self._unpack_targets(target)
         ):
-            self.mutations[self._conditional_block].append(node)
+            self._add_mutation(node)
         for target in node.targets:
             if isinstance(target, (ast.Tuple, ast.List)):
                 self.generic_visit(target)
@@ -3955,16 +3987,19 @@ class B909Checker(ast.NodeVisitor):
                 function_object == self.name
                 and function_name in self.MUTATING_FUNCTIONS
             ):
-                self.mutations[self._conditional_block].append(node)
+                self._add_mutation(node)
 
         self.generic_visit(node)
 
     def visit_If(self, node: ast.If) -> None:
+        iterable_rebound = self._iterable_rebound
         self.visit(node.test)
         self._conditional_block += 1
         self.visit(node.body)
+        self._iterable_rebound = iterable_rebound
         self._conditional_block += 1
         self.visit(node.orelse)
+        self._iterable_rebound = iterable_rebound
         self._conditional_block += 1
 
     def visit(self, node: ast.AST | list[ast.stmt]) -> ast.AST | list[ast.stmt] | None:

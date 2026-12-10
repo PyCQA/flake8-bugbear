@@ -857,6 +857,8 @@ UNRELEASED
 * B031, B905, B910, B911, B912, B913: don't treat ``zip``, ``defaultdict`` and
   the other checked names as the originals once a module-level unpacking
   (``zip, map = ...``), ``for`` loop or ``with ... as`` rebinds them.
+* B909: don't report mutations through the loop iterable's name after it is
+  bound to a new container, e.g. ``items = []`` inside ``for item in items:``.
 
 26.11.22
 ~~~~~~~~

@@ -384,3 +384,37 @@ for _key in registry:
     registry["a"] = registry["b"] = 1  # B909: 4
     del (registry["a"], registry["b"])  # B909: 4
     del registry["a"], registry["b"]  # B909: 4
+
+# After the name is bound to a new container, it no longer refers to the iterable.
+for elem in some_list:
+    some_list = []
+    some_list.append(elem)
+    some_list.extend([elem])
+
+for elem in some_list:
+    if elem == 2:
+        some_list.append(elem) # B909: 8
+    else:
+        some_list = [x for x in some_list if x != elem]
+        some_list.remove(elem)
+    some_list.append(elem) # B909: 4
+
+for elem in some_list:
+    with open("file") as f:
+        some_list = sorted(some_list)
+        for line in f:
+            some_list.append(line)
+    some_list.append(elem) # B909: 4
+
+for _key in registry:
+    registry: dict = {}
+    registry["new"] = 1
+
+for _ in holder.registry:
+    holder.registry = dict(holder.registry)
+    holder.registry.clear()
+
+# Rebinding to an expression that may be the iterable itself keeps the check.
+for elem in some_list:
+    some_list = some_list or []
+    some_list.append(elem) # B909: 4
