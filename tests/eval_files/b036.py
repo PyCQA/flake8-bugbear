@@ -57,3 +57,55 @@ try:
     pass
 except BaseException: # B036: 0
     raise a.b from None  # bad (regression test for #449)
+
+# ok - SystemExit and KeyboardInterrupt are re-raised first, as asyncio does to
+# catch everything else, including CancelledError
+try:
+    pass
+except (SystemExit, KeyboardInterrupt):
+    raise
+except BaseException:
+    pass
+
+try:
+    pass
+except SystemExit as exc:
+    raise exc
+except KeyboardInterrupt:
+    print("interrupted")
+    raise
+except BaseException as ex:
+    print(ex)
+
+try:
+    pass
+except (SystemExit, KeyboardInterrupt):
+    raise
+except ValueError:
+    pass
+except BaseException:
+    pass
+
+try:
+    pass
+except SystemExit:
+    raise
+except BaseException:  # bad - KeyboardInterrupt isn't re-raised # B036: 0
+    pass
+
+try:
+    pass
+except (SystemExit, KeyboardInterrupt):
+    print("swallowed")
+except BaseException:  # bad - the exit exceptions are swallowed # B036: 0
+    pass
+
+try:
+    pass
+except (SystemExit, KeyboardInterrupt):
+    try:
+        pass
+    except ValueError:
+        raise  # doesn't re-raise the exit exceptions
+except BaseException:  # bad # B036: 0
+    pass
