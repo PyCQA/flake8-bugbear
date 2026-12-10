@@ -833,8 +833,8 @@ MIT
 Change Log
 ----------
 
-UNRELEASED
-~~~~~~~~~~
+26.12.10
+~~~~~~~~
 
 * B022, B028, B034: recognize module aliases and names imported from
   ``contextlib``, ``warnings`` and ``re`` (including ``from ... import ... as ...``),
@@ -846,7 +846,7 @@ UNRELEASED
 * B903: only suggest a data class when the initializer assigns directly to the instance.
 * B909: detect augmented assignments to subscripts and slices of the loop iterable.
 * B016: report byte literals and ellipsis in raise statements.
-* README: add Avoid/Prefer code examples for B012 and B020.
+* README: add Avoid/Prefer code examples for B012, B014, B019, B020, B036 and B040.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
 * B910: also report ``collections.defaultdict(int)``, including when
