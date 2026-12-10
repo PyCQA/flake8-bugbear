@@ -833,6 +833,12 @@ MIT
 Change Log
 ----------
 
+UNRELEASED
+~~~~~~~~~~
+
+* B027: don't flag the ``@x.setter``, ``@x.getter`` or ``@x.deleter`` of an abstract
+  property, which don't need their own ``@abstractmethod``.
+
 26.12.10
 ~~~~~~~~
 
