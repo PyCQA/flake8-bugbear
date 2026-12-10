@@ -2332,6 +2332,18 @@ class BugBearVisitor(ast.NodeVisitor):
 
         has_method = False
         has_abstract_method = False
+        abstract_names: set[str] = set()
+
+        def is_accessor_of_abstract(expr: ast.expr) -> bool:
+            # `@prop.setter` / `@prop.getter` / `@prop.deleter` on an abstract
+            # property: the property is already abstract, the accessor can't
+            # carry `@abstractmethod` itself without being required twice.
+            return (
+                isinstance(expr, ast.Attribute)
+                and expr.attr in ("setter", "getter", "deleter")
+                and isinstance(expr.value, ast.Name)
+                and expr.value.id in abstract_names
+            )
 
         for stmt in node.body:
             # https://github.com/PyCQA/flake8-bugbear/issues/293
@@ -2350,11 +2362,14 @@ class BugBearVisitor(ast.NodeVisitor):
             )
 
             has_abstract_method |= has_abstract_decorator
+            if has_abstract_decorator:
+                abstract_names.add(stmt.name)
 
             if (
                 not has_abstract_decorator
                 and empty_body(stmt.body)
                 and not any(map(is_overload, stmt.decorator_list))
+                and not any(map(is_accessor_of_abstract, stmt.decorator_list))
             ):
                 self.add_error("B027", stmt, stmt.name)
 
