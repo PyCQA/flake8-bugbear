@@ -38,3 +38,48 @@ try:
     pass
 except a.b[1].c:  # ok
     pass
+
+
+# Handlers that are only known at runtime may be valid exception classes
+try:
+    pass
+except ERRORS[key]:  # ok
+    pass
+
+try:
+    pass
+except (ValueError, ERRORS[key]):  # ok
+    pass
+
+try:
+    pass
+except ValueError if cond else ():  # ok
+    pass
+
+try:
+    pass
+except ValueError or TypeError:  # error # B030: 0
+    pass
+
+try:
+    pass
+except (error := ValueError):  # ok
+    pass
+
+
+async def await_handler():
+    try:
+        pass
+    except await get_errors():  # ok
+        pass
+
+
+try:
+    pass
+except ValueError | TypeError:  # error # B030: 0
+    pass
+
+try:
+    pass
+except (ERRORS[key], 1):  # error # B030: 0
+    pass

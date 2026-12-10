@@ -836,6 +836,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: allow mutating the loop iterable on a path that immediately returns.
+* B030: don't flag except handlers that are only known at runtime: subscripts
+  (``except ERRORS[key]:``), conditional expressions
+  (``except A if cond else ():``), assignment expressions and ``await``.
 * B027: don't flag the ``@x.setter``, ``@x.getter`` or ``@x.deleter`` of an abstract
   property, which don't need their own ``@abstractmethod``.
 
