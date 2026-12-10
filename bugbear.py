@@ -4020,9 +4020,9 @@ class B909Checker(ast.NodeVisitor):
             return super().visit(node)  # type: ignore[no-any-return]
 
         for elem in node:
-            if isinstance(elem, ast.Break):
-                self.mutations[self._conditional_block].clear()
             self.visit(elem)
+            if isinstance(elem, (ast.Break, ast.Return)):
+                self.mutations[self._conditional_block].clear()
         return node
 
 
