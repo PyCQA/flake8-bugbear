@@ -1835,7 +1835,7 @@ class BugBearVisitor(ast.NodeVisitor):
         handlers: Iterable[ast.expr | None] = _flatten_excepthandler(node.type)
         names: list[str] = []
         bad_handlers: list[object] = []
-        ignored_handlers: list[ast.Name | ast.Attribute | ast.Call | ast.Starred] = []
+        ignored_handlers: list[ast.expr | None] = []
 
         for handler in handlers:
             if isinstance(handler, (ast.Name, ast.Attribute)):
@@ -1844,7 +1844,19 @@ class BugBearVisitor(ast.NodeVisitor):
                     ignored_handlers.append(handler)
                 else:
                     names.append(name)
-            elif isinstance(handler, (ast.Call, ast.Starred)):
+            elif isinstance(
+                handler,
+                (
+                    ast.Call,
+                    ast.Starred,
+                    ast.Subscript,
+                    ast.IfExp,
+                    ast.NamedExpr,
+                    ast.Await,
+                ),
+            ):
+                # The handler is only known at runtime, e.g. `except ERRORS[key]:`
+                # or `except A if cond else ():`, so it may well be valid.
                 ignored_handlers.append(handler)
             else:
                 bad_handlers.append(handler)
