@@ -3200,6 +3200,13 @@ class BugBearVisitor(ast.NodeVisitor):
                 # itertools.repeat(iterable)
                 return True
             if (
+                not node.args
+                and len(node.keywords) == 1
+                and node.keywords[0].arg == "object"
+            ):
+                # itertools.repeat(object=value)
+                return True
+            if (
                 len(node.args) == 2
                 and isinstance(node.args[1], ast.Constant)
                 and node.args[1].value is None
