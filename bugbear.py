@@ -3599,6 +3599,9 @@ class BugBearVisitor(ast.NodeVisitor):
         # if the user defines __str__ + a pickle dunder they're probably in the clear.
         has_pickle_dunder = False
         has_str = False
+        # A custom __reduce__ or __reduce_ex__ takes over pickling and copying, so
+        # passing *some* message to super().__init__() is enough for __str__.
+        has_reduce = False
         for fun in node.body:
             if isinstance(fun, ast.FunctionDef) and fun.name in (
                 "__getnewargs_ex__",
@@ -3611,6 +3614,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 if has_str:
                     return
                 has_pickle_dunder = True
+                has_reduce = has_reduce or fun.name in ("__reduce__", "__reduce_ex__")
             elif isinstance(fun, ast.FunctionDef) and fun.name == "__str__":
                 if has_pickle_dunder:
                     return
@@ -3680,6 +3684,8 @@ class BugBearVisitor(ast.NodeVisitor):
                     and isinstance(init_owner.func, ast.Name)
                     and init_owner.func.id == "super"
                 ):
+                    if has_reduce and b.value.args:
+                        return
                     if len(b.value.args) != expected_arg_count:
                         self.add_error("B042", fun)
                     elif fun.args.vararg:
@@ -3697,7 +3703,12 @@ class BugBearVisitor(ast.NodeVisitor):
                     and b.value.args
                     and isinstance(b.value.args[0], ast.Name)
                     and b.value.args[0].id == self_name
-                    and _forwards_own_args(fun, b.value, fun.body[: fun.body.index(b)])
+                    and (
+                        (has_reduce and len(b.value.args) > 1)
+                        or _forwards_own_args(
+                            fun, b.value, fun.body[: fun.body.index(b)]
+                        )
+                    )
                 ):
                     return
             else:
