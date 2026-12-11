@@ -117,3 +117,47 @@ while True:
         pass
     finally:
         break  # warning  # B012: 8, ""
+
+
+def loop_else_break():
+    for _ in range(1):
+        try:
+            raise ValueError
+        finally:
+            for _ in ():
+                pass
+            else:
+                break  # warning  # B012: 16, ""
+
+
+def loop_else_continue():
+    for _ in range(1):
+        try:
+            raise ValueError
+        finally:
+            while False:
+                pass
+            else:
+                continue  # warning  # B012: 16, ""
+
+
+async def async_loop_else_break(items):
+    for _ in range(1):
+        try:
+            raise ValueError
+        finally:
+            async for _ in items:
+                pass
+            else:
+                break  # warning  # B012: 16, ""
+
+
+def loop_else_break_inside_finally():
+    try:
+        pass
+    finally:
+        for _ in range(1):
+            for _ in ():
+                pass
+            else:
+                break  # no warning
