@@ -1240,6 +1240,21 @@ class BugBearVisitor(ast.NodeVisitor):
 
         self.check_for_b018(node)
 
+    def _exit_exceptions_reraised_before(self, node: ast.ExceptHandler) -> bool:
+        # `except (SystemExit, KeyboardInterrupt): raise` before the
+        # `except BaseException:` lets the program exit as expected, which is how
+        # asyncio catches everything else, including CancelledError.
+        parent = self.node_stack[-2] if len(self.node_stack) >= 2 else None
+        if not isinstance(parent, (ast.Try, ast.TryStar)):
+            return False
+        reraised: set[str | None] = set()
+        for handler in parent.handlers:
+            if handler is node:
+                break
+            if ExceptBaseExceptionVisitor(handler).re_raised():
+                reraised.update(map(_to_name_str, _flatten_excepthandler(handler.type)))
+        return {"SystemExit", "KeyboardInterrupt"} <= reraised
+
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
         if node.type is None:
             self.add_error("B001", node)
@@ -1257,6 +1272,7 @@ class BugBearVisitor(ast.NodeVisitor):
         if (
             "BaseException" in names
             and not ExceptBaseExceptionVisitor(node).re_raised()
+            and not self._exit_exceptions_reraised_before(node)
         ):
             self.add_error("B036", node)
 
