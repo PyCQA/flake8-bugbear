@@ -3,6 +3,7 @@
 ## Commands
 
 - `tox` — run the full test suite
+- If `tox` isn't installed, use a throwaway venv at `/tmp/tf` (no need to ask): `python3 -m venv /tmp/tf && /tmp/tf/bin/pip install -e . pytest hypothesis hypothesmith`, then `PATH=/tmp/tf/bin:$PATH python -m pytest -q tests`. `/tmp/tf/bin` must be on `PATH` or `test_selfclean_bugbear` fails because it can't find `flake8`.
 
 ## Code Map
 
