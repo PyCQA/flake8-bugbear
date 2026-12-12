@@ -836,6 +836,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B014, B047: don't take a name that the module binds itself for the builtin
+  exception, as in ``from mylib import TimeoutError`` or its own
+  ``class ConnectionError(Exception)``.
 * B909: allow mutating the loop iterable on a path that immediately returns.
 * B030: don't flag except handlers that are only known at runtime: subscripts
   (``except ERRORS[key]:``), conditional expressions
