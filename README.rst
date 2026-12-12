@@ -842,6 +842,10 @@ UNRELEASED
   (``except A if cond else ():``), assignment expressions and ``await``.
 * B027: don't flag the ``@x.setter``, ``@x.getter`` or ``@x.deleter`` of an abstract
   property, which don't need their own ``@abstractmethod``.
+* B036: don't flag ``except BaseException:`` after an earlier handler of the same
+  ``try`` re-raises ``SystemExit`` and ``KeyboardInterrupt``, as asyncio does.
+* B042: don't flag an exception class that defines ``__reduce__`` or ``__reduce_ex__``
+  and passes a message to ``super().__init__()``, like ``asyncio.IncompleteReadError``.
 
 26.12.10
 ~~~~~~~~

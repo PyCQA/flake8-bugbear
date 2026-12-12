@@ -1240,6 +1240,21 @@ class BugBearVisitor(ast.NodeVisitor):
 
         self.check_for_b018(node)
 
+    def _exit_exceptions_reraised_before(self, node: ast.ExceptHandler) -> bool:
+        # `except (SystemExit, KeyboardInterrupt): raise` before the
+        # `except BaseException:` lets the program exit as expected, which is how
+        # asyncio catches everything else, including CancelledError.
+        parent = self.node_stack[-2] if len(self.node_stack) >= 2 else None
+        if not isinstance(parent, (ast.Try, ast.TryStar)):
+            return False
+        reraised: set[str | None] = set()
+        for handler in parent.handlers:
+            if handler is node:
+                break
+            if ExceptBaseExceptionVisitor(handler).re_raised():
+                reraised.update(map(_to_name_str, _flatten_excepthandler(handler.type)))
+        return {"SystemExit", "KeyboardInterrupt"} <= reraised
+
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
         if node.type is None:
             self.add_error("B001", node)
@@ -1257,6 +1272,7 @@ class BugBearVisitor(ast.NodeVisitor):
         if (
             "BaseException" in names
             and not ExceptBaseExceptionVisitor(node).re_raised()
+            and not self._exit_exceptions_reraised_before(node)
         ):
             self.add_error("B036", node)
 
@@ -3597,6 +3613,9 @@ class BugBearVisitor(ast.NodeVisitor):
         # if the user defines __str__ + a pickle dunder they're probably in the clear.
         has_pickle_dunder = False
         has_str = False
+        # A custom __reduce__ or __reduce_ex__ takes over pickling and copying, so
+        # passing *some* message to super().__init__() is enough for __str__.
+        has_reduce = False
         for fun in node.body:
             if isinstance(fun, ast.FunctionDef) and fun.name in (
                 "__getnewargs_ex__",
@@ -3609,6 +3628,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 if has_str:
                     return
                 has_pickle_dunder = True
+                has_reduce = has_reduce or fun.name in ("__reduce__", "__reduce_ex__")
             elif isinstance(fun, ast.FunctionDef) and fun.name == "__str__":
                 if has_pickle_dunder:
                     return
@@ -3678,6 +3698,8 @@ class BugBearVisitor(ast.NodeVisitor):
                     and isinstance(init_owner.func, ast.Name)
                     and init_owner.func.id == "super"
                 ):
+                    if has_reduce and b.value.args:
+                        return
                     if len(b.value.args) != expected_arg_count:
                         self.add_error("B042", fun)
                     elif fun.args.vararg:
@@ -3695,7 +3717,12 @@ class BugBearVisitor(ast.NodeVisitor):
                     and b.value.args
                     and isinstance(b.value.args[0], ast.Name)
                     and b.value.args[0].id == self_name
-                    and _forwards_own_args(fun, b.value, fun.body[: fun.body.index(b)])
+                    and (
+                        (has_reduce and len(b.value.args) > 1)
+                        or _forwards_own_args(
+                            fun, b.value, fun.body[: fun.body.index(b)]
+                        )
+                    )
                 ):
                     return
             else:

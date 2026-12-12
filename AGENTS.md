@@ -13,6 +13,10 @@
 
 - Keep distributable source in the top-level `bugbear` module.
 
+## Reviewing PRs
+
+- If a README changelog conflict is the only thing blocking an approved PR, merge `main` into the contributor's branch, combine the entries under `UNRELEASED`, push, and merge once CI passes.
+
 ## Release
 
 - Move the `UNRELEASED` entries in `README.rst` under a new calver (`YY.M.D`) heading, checking merged PRs for notable changes that were missed.

@@ -132,6 +132,48 @@ class HasStrReduceEx(Exception):
     def __str__(self): ...
     def __init__(self, x): ...
 
+### A __reduce__ handles pickle and copy, and a message passed to super().__init__()
+### is enough for the default __str__, as in asyncio.IncompleteReadError
+class ReduceWithMessageError(EOFError):
+    def __init__(self, partial, expected):
+        super().__init__(f"{len(partial)} bytes read, {expected} expected")
+        self.partial = partial
+        self.expected = expected
+
+    def __reduce__(self):
+        return type(self), (self.partial, self.expected)
+
+class ReduceExWithMessageError(Exception):
+    def __reduce_ex__(self, protocol):
+        return type(self), (self.args[0], self.consumed)
+    def __init__(self, message, consumed):
+        super().__init__(message)
+        self.consumed = consumed
+
+class ReduceWithExplicitBaseError(Exception):
+    def __init__(self, message, consumed):
+        Exception.__init__(self, message)
+        self.consumed = consumed
+    def __reduce__(self):
+        return type(self), (self.args[0], self.consumed)
+
+# without a message the default __str__ is still empty
+class ReduceNoMessageError(Exception):
+    def __init__(self, message, consumed):  # B042: 4
+        super().__init__()
+    def __reduce__(self): ...
+
+class ReduceExplicitBaseNoMessageError(Exception):
+    def __init__(self, message, consumed):  # B042: 4
+        Exception.__init__(self)
+    def __reduce__(self): ...
+
+# __getstate__ doesn't replace BaseException.__reduce__, which calls cls(*self.args)
+class GetstateWithMessageError(Exception):
+    def __init__(self, message, consumed):  # B042: 4
+        super().__init__(message)
+    def __getstate__(self): ...
+
 ### Calling a base class's __init__ explicitly is checked like super().__init__()
 class MyError_explicit_base_good(Exception):
     def __init__(self, foo, bar=3):
