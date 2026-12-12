@@ -1210,16 +1210,19 @@ class BugBearVisitor(ast.NodeVisitor):
         if self.in_class_init():
             if node.value is not None:
                 self.add_error("B037", node)
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit_Yield(self, node: ast.Yield) -> None:
         if self.in_class_init():
             self.add_error("B037", node)
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit_YieldFrom(self, node: ast.YieldFrom) -> None:
         if self.in_class_init():
             self.add_error("B037", node)
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit(self, node: ast.AST) -> None:
@@ -1581,6 +1584,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.check_for_b032(node)
+        self.check_for_b040_usage(node.value)
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
         self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 

@@ -846,6 +846,8 @@ UNRELEASED
   ``try`` re-raises ``SystemExit`` and ``KeyboardInterrupt``, as asyncio does.
 * B042: don't flag an exception class that defines ``__reduce__`` or ``__reduce_ex__``
   and passes a message to ``super().__init__()``, like ``asyncio.IncompleteReadError``.
+* B040: don't flag an exception with an added note that is returned, yielded or
+  added with an augmented assignment such as ``errors += [e]``.
 
 26.12.10
 ~~~~~~~~
