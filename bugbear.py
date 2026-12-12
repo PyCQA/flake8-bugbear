@@ -2070,6 +2070,8 @@ class BugBearVisitor(ast.NodeVisitor):
         # inside the loop body.
         immediately_called = self._immediately_called_functions(loop_node)
         safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = []
+        # names bound by the functions a nested function is defined in
+        enclosing_names: dict[ast.AST, set[str]] = defaultdict(set)
         suspicious_variables = []
         for node in ast.walk(loop_node):
             # check if function is immediately consumed to avoid false alarm
@@ -2118,15 +2120,29 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 safe_functions.append(node)
 
+            if not isinstance(node, FUNCTION_NODES):
+                continue
+            argnames = {
+                arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)
+            } | enclosing_names[node]
+            body: list[ast.AST] = (
+                [node.body] if isinstance(node, ast.Lambda) else [*node.body]
+            )
+            # a function defined in this one sees its parameters and local names
+            bound_names = argnames | {
+                name.id
+                for name in itertools.chain.from_iterable(
+                    map(_scope_binding_nodes, body)
+                )
+                if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+            }
+            for child in itertools.chain.from_iterable(map(ast.walk, body)):
+                if isinstance(child, FUNCTION_NODES):
+                    enclosing_names[child] |= bound_names
+
             # find unsafe functions
-            if isinstance(node, FUNCTION_NODES) and node not in safe_functions:
-                argnames = {
-                    arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)
-                }
-                if isinstance(node, ast.Lambda):
-                    body_nodes = ast.walk(node.body)
-                else:
-                    body_nodes = itertools.chain.from_iterable(map(ast.walk, node.body))
+            if node not in safe_functions:
+                body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 errors = []
                 for name in body_nodes:
                     if isinstance(name, ast.Name) and name.id not in argnames:
