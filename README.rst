@@ -836,6 +836,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B905: recognize ``itertools.repeat(object=value)`` as an infinite iterator.
+* B014, B047: don't take a name that the module binds itself for the builtin
+  exception, as in ``from mylib import TimeoutError`` or its own
+  ``class ConnectionError(Exception)``.
 * B909: allow mutating the loop iterable on a path that immediately returns.
 * B030: don't flag except handlers that are only known at runtime: subscripts
   (``except ERRORS[key]:``), conditional expressions
@@ -846,6 +850,9 @@ UNRELEASED
   ``try`` re-raises ``SystemExit`` and ``KeyboardInterrupt``, as asyncio does.
 * B042: don't flag an exception class that defines ``__reduce__`` or ``__reduce_ex__``
   and passes a message to ``super().__init__()``, like ``asyncio.IncompleteReadError``.
+* B023: don't flag a nested function that uses a parameter or local variable of
+  the function it is defined in, e.g. ``(lambda x: lambda: x)(x)`` or a
+  ``def make(x):`` factory that returns an inner function using ``x``.
 * B040: don't flag an exception with an added note that is returned, yielded or
   added with an augmented assignment such as ``errors += [e]``.
 

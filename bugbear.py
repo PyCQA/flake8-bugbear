@@ -395,7 +395,10 @@ def _flatten_excepthandler(node: ast.expr | None) -> Iterator[ast.expr | None]:
 
 
 def _check_redundant_excepthandlers(
-    names: Sequence[str], node: ast.ExceptHandler, in_trystar: str
+    names: Sequence[str],
+    node: ast.ExceptHandler,
+    in_trystar: str,
+    shadowed: frozenset[str] = frozenset(),
 ) -> error | None:
     # See if any of the given exception names could be removed, e.g. from:
     #    (MyError, MyError)  # duplicate names
@@ -406,17 +409,21 @@ def _check_redundant_excepthandlers(
     # We expect this is mostly useful for users who do not have the
     # builtin exception hierarchy memorised, and include a 'shadowed'
     # subtype without realising that it's redundant.
+    # Names in `shadowed` are bound by the module itself, as in
+    # `from mylib import TimeoutError`, so they are not the builtins.
     good = sorted(set(names), key=names.index)
-    if "BaseException" in good:
+    if "BaseException" in good and "BaseException" not in shadowed:
         good = ["BaseException"]
     # Remove redundant exceptions that the automatic system either handles
     # poorly (usually aliases) or can't be checked (e.g. it's not an
     # built-in exception).
     for primary, equivalents in B014_REDUNDANT_EXCEPTIONS.items():
-        if primary in good:
-            good = [g for g in good if g not in equivalents]
+        if primary in good and primary not in shadowed:
+            good = [g for g in good if g not in equivalents or g in shadowed]
 
     for name, other in itertools.permutations(tuple(good), 2):
+        if name in shadowed or other in shadowed:
+            continue
         if _typesafe_issubclass(
             getattr(builtins, name, type), getattr(builtins, other, ())
         ):
@@ -1842,9 +1849,14 @@ class BugBearVisitor(ast.NodeVisitor):
                 return
 
             if isinstance(node, (ast.While, ast.For, ast.AsyncFor)):
-                bad_node_types = (ast.Return,)
+                for statement in node.body:
+                    _loop(statement, (ast.Return,))
+                # A break or continue in a loop's else suite targets an outer loop.
+                for statement in node.orelse:
+                    _loop(statement, bad_node_types)
+                return
 
-            elif isinstance(node, bad_node_types):
+            if isinstance(node, bad_node_types):
                 # All Return, Continue, Break nodes have lineno and col_offset
                 self.add_error("B012", cast(AstPositionNode, node), self.in_trystar)
 
@@ -1904,7 +1916,14 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.in_trystar,
             )
         else:
-            maybe_error = _check_redundant_excepthandlers(names, node, self.in_trystar)
+            shadowed = frozenset(
+                name
+                for name in names
+                if not self._bare_name_is_from("builtins", name, module_level=True)
+            )
+            maybe_error = _check_redundant_excepthandlers(
+                names, node, self.in_trystar, shadowed
+            )
             if maybe_error is not None:
                 self.errors.append(maybe_error)
         return names
@@ -2077,6 +2096,8 @@ class BugBearVisitor(ast.NodeVisitor):
         # inside the loop body.
         immediately_called = self._immediately_called_functions(loop_node)
         safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = []
+        # names bound by the functions a nested function is defined in
+        enclosing_names: dict[ast.AST, set[str]] = defaultdict(set)
         suspicious_variables = []
         for node in ast.walk(loop_node):
             # check if function is immediately consumed to avoid false alarm
@@ -2125,15 +2146,29 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 safe_functions.append(node)
 
+            if not isinstance(node, FUNCTION_NODES):
+                continue
+            argnames = {
+                arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)
+            } | enclosing_names[node]
+            body: list[ast.AST] = (
+                [node.body] if isinstance(node, ast.Lambda) else [*node.body]
+            )
+            # a function defined in this one sees its parameters and local names
+            bound_names = argnames | {
+                name.id
+                for name in itertools.chain.from_iterable(
+                    map(_scope_binding_nodes, body)
+                )
+                if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+            }
+            for child in itertools.chain.from_iterable(map(ast.walk, body)):
+                if isinstance(child, FUNCTION_NODES):
+                    enclosing_names[child] |= bound_names
+
             # find unsafe functions
-            if isinstance(node, FUNCTION_NODES) and node not in safe_functions:
-                argnames = {
-                    arg.arg for arg in ast.walk(node.args) if isinstance(arg, ast.arg)
-                }
-                if isinstance(node, ast.Lambda):
-                    body_nodes = ast.walk(node.body)
-                else:
-                    body_nodes = itertools.chain.from_iterable(map(ast.walk, node.body))
+            if node not in safe_functions:
+                body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 errors = []
                 for name in body_nodes:
                     if isinstance(name, ast.Name) and name.id not in argnames:
@@ -3175,6 +3210,12 @@ class BugBearVisitor(ast.NodeVisitor):
                     isinstance(exc, type) and _typesafe_issubclass(exc, BaseException)
                 ):
                     continue
+                # The module's own class or import of the same name, as in
+                # `from mylib import TimeoutError`, is not the builtin.
+                if handler.type is not None and not self._bare_name_is_from(
+                    "builtins", name, module_level=True
+                ):
+                    continue
                 for caught_name, caught_exc in caught:
                     # the same name caught twice is reported by B025
                     if (
@@ -3205,6 +3246,13 @@ class BugBearVisitor(ast.NodeVisitor):
         elif name == "repeat":
             if len(node.args) == 1 and len(node.keywords) == 0:
                 # itertools.repeat(iterable)
+                return True
+            if (
+                not node.args
+                and len(node.keywords) == 1
+                and node.keywords[0].arg == "object"
+            ):
+                # itertools.repeat(object=value)
                 return True
             if (
                 len(node.args) == 2
