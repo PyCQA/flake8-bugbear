@@ -844,6 +844,11 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.12
+~~~~~~~~
+
+* B012: report a ``break`` or ``continue`` in the ``else`` suite of a loop inside
+  ``finally`` when it exits to a loop outside ``finally``.
 * B916: add an optional check for mutable values assigned to module constants.
 * B905: recognize ``itertools.repeat(object=value)`` as an infinite iterator.
 * B014, B047: don't take a name that the module binds itself for the builtin
