@@ -715,6 +715,14 @@ This optional check recognizes literal containers and comprehensions as elements
 including mutable elements inside tuples. It does not infer the types of names or calls.
 Repetition by a literal integer of one or less is not reported.
 
+.. _B916:
+
+**B916**: A module-level name conventionally used for a constant, such as
+``COLORS``, is assigned a mutable list, set, or dictionary. This optional check
+recognizes literals and comprehensions, not calls, aliases, or unpacking.
+Use a tuple, frozenset, or read-only mapping where appropriate, or rename a
+deliberately mutable value. Read-only mappings do not freeze their contents.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -835,6 +843,8 @@ Change Log
 
 UNRELEASED
 ~~~~~~~~~~
+
+* B916: add an optional check for mutable values assigned to module constants.
 
 * B909: allow mutating the loop iterable on a path that immediately returns.
 * B030: don't flag except handlers that are only known at runtime: subscripts

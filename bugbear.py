@@ -1407,6 +1407,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_Assign(self, node: ast.Assign) -> None:
         self.check_for_b040_usage(node.value)
+        self.check_for_b916(node.targets, node.value)
         if len(node.targets) == 1:
             t = node.targets[0]
 
@@ -1414,6 +1415,23 @@ class BugBearVisitor(ast.NodeVisitor):
                 if (t.value.id, t.attr) == ("os", "environ"):
                     self.add_error("B003", node)
         self.generic_visit(node)
+
+    def check_for_b916(
+        self, targets: Iterable[ast.expr], value: ast.expr | None
+    ) -> None:
+        if not self.contexts or not isinstance(self.contexts[-1].node, ast.Module):
+            return
+        if isinstance(value, (ast.List, ast.ListComp)):
+            alternative = "tuple"
+        elif isinstance(value, (ast.Set, ast.SetComp)):
+            alternative = "frozenset"
+        elif isinstance(value, (ast.Dict, ast.DictComp)):
+            alternative = "types.MappingProxyType"
+        else:
+            return
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id.isupper():
+                self.add_error("B916", target, target.id, alternative)
 
     def visit_For(self, node: ast.For) -> None:
         self.check_for_b045(node)
@@ -1582,6 +1600,7 @@ class BugBearVisitor(ast.NodeVisitor):
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.check_for_b032(node)
         self.check_for_b040_usage(node.value)
+        self.check_for_b916([node.target], node.value)
         self.generic_visit(node)
 
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
@@ -5084,6 +5103,12 @@ error_codes = {
             "Use a comprehension to create independent elements."
         )
     ),
+    "B916": Error(
+        message=(
+            "B916 Mutable value assigned to module constant `{}`. "
+            "Consider `{}`, or use a non-constant name."
+        )
+    ),
     "B950": Error(message="B950 line too long ({} > {} characters)"),
 }
 
@@ -5103,5 +5128,6 @@ disabled_by_default = [
     "B913",
     "B914",
     "B915",
+    "B916",
     "B950",
 ]

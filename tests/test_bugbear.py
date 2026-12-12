@@ -68,10 +68,32 @@ def test_eval(
         errors = [
             e
             for e in bbc.run()
-            if (test.startswith(e[2][:4]) or e[2][:4] not in ("B914", "B915", "B950"))
+            if (
+                test.startswith(e[2][:4])
+                or e[2][:4] not in ("B914", "B915", "B916", "B950")
+            )
         ]
     errors.sort()
     assert errors == tuple_expected
+
+
+@pytest.mark.parametrize(
+    "selection, expected_count",
+    [([], 0), (["--select=B916"], 1), (["--extend-select=B916"], 1)],
+)
+def test_b916_selection(tmp_path, selection, expected_count):
+    path = tmp_path / "constant.py"
+    path.write_text("CONSTANT = []\n")
+    result = subprocess.run(
+        ["flake8", "--isolated", *selection, str(path)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    assert not result.stderr
+    assert result.stdout.count("B916") == expected_count
+    assert result.returncode == (1 if expected_count else 0)
 
 
 @pytest.mark.parametrize(
