@@ -395,7 +395,10 @@ def _flatten_excepthandler(node: ast.expr | None) -> Iterator[ast.expr | None]:
 
 
 def _check_redundant_excepthandlers(
-    names: Sequence[str], node: ast.ExceptHandler, in_trystar: str
+    names: Sequence[str],
+    node: ast.ExceptHandler,
+    in_trystar: str,
+    shadowed: frozenset[str] = frozenset(),
 ) -> error | None:
     # See if any of the given exception names could be removed, e.g. from:
     #    (MyError, MyError)  # duplicate names
@@ -406,17 +409,21 @@ def _check_redundant_excepthandlers(
     # We expect this is mostly useful for users who do not have the
     # builtin exception hierarchy memorised, and include a 'shadowed'
     # subtype without realising that it's redundant.
+    # Names in `shadowed` are bound by the module itself, as in
+    # `from mylib import TimeoutError`, so they are not the builtins.
     good = sorted(set(names), key=names.index)
-    if "BaseException" in good:
+    if "BaseException" in good and "BaseException" not in shadowed:
         good = ["BaseException"]
     # Remove redundant exceptions that the automatic system either handles
     # poorly (usually aliases) or can't be checked (e.g. it's not an
     # built-in exception).
     for primary, equivalents in B014_REDUNDANT_EXCEPTIONS.items():
-        if primary in good:
-            good = [g for g in good if g not in equivalents]
+        if primary in good and primary not in shadowed:
+            good = [g for g in good if g not in equivalents or g in shadowed]
 
     for name, other in itertools.permutations(tuple(good), 2):
+        if name in shadowed or other in shadowed:
+            continue
         if _typesafe_issubclass(
             getattr(builtins, name, type), getattr(builtins, other, ())
         ):
@@ -1210,16 +1217,19 @@ class BugBearVisitor(ast.NodeVisitor):
         if self.in_class_init():
             if node.value is not None:
                 self.add_error("B037", node)
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit_Yield(self, node: ast.Yield) -> None:
         if self.in_class_init():
             self.add_error("B037", node)
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit_YieldFrom(self, node: ast.YieldFrom) -> None:
         if self.in_class_init():
             self.add_error("B037", node)
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit(self, node: ast.AST) -> None:
@@ -1603,6 +1613,10 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b916([node.target], node.value)
         self.generic_visit(node)
 
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        self.check_for_b040_usage(node.value)
+        self.generic_visit(node)
+
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         if isinstance(node.target, ast.Name) and (
             self._b008_in_module_scope()
@@ -1921,7 +1935,14 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.in_trystar,
             )
         else:
-            maybe_error = _check_redundant_excepthandlers(names, node, self.in_trystar)
+            shadowed = frozenset(
+                name
+                for name in names
+                if not self._bare_name_is_from("builtins", name, module_level=True)
+            )
+            maybe_error = _check_redundant_excepthandlers(
+                names, node, self.in_trystar, shadowed
+            )
             if maybe_error is not None:
                 self.errors.append(maybe_error)
         return names
@@ -3206,6 +3227,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 exc = getattr(builtins, name, None)
                 if not (
                     isinstance(exc, type) and _typesafe_issubclass(exc, BaseException)
+                ):
+                    continue
+                # The module's own class or import of the same name, as in
+                # `from mylib import TimeoutError`, is not the builtin.
+                if handler.type is not None and not self._bare_name_is_from(
+                    "builtins", name, module_level=True
                 ):
                     continue
                 for caught_name, caught_exc in caught:
