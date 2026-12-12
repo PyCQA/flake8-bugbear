@@ -853,6 +853,8 @@ UNRELEASED
 * B023: don't flag a nested function that uses a parameter or local variable of
   the function it is defined in, e.g. ``(lambda x: lambda: x)(x)`` or a
   ``def make(x):`` factory that returns an inner function using ``x``.
+* B040: don't flag an exception with an added note that is returned, yielded or
+  added with an augmented assignment such as ``errors += [e]``.
 
 26.12.10
 ~~~~~~~~
