@@ -297,3 +297,66 @@ for _ in range(10):
 for _ in range(10):
     bar = []
     (lambda: (lambda: bar))()  # B023: 22, "bar"
+
+
+# a nested function sees the enclosing function's parameter or local, not the loop's
+for name in ["a", "b"]:
+    original = getattr(object, name)
+
+    def make_patched(original):
+        def patched(*args):
+            return original(*args)
+
+        return patched
+
+    def make_logged(label):
+        prefix = label.upper()
+
+        def logged():
+            print(prefix)
+
+        return logged
+
+    def make_lambda(original):
+        return [lambda: original]
+
+    setattr(object, name, make_patched(original))
+
+hashers = {name: (lambda name: lambda data: name + data)(name) for name in ["a", "b"]}
+
+
+# still an error: the enclosing function doesn't bind the loop variable
+for name in ["a", "b"]:
+    original = getattr(object, name)
+
+    def make_wrapper(func):
+        def wrapper(*args):
+            return func(original, *args)  # B023: 24, "original"
+
+        return wrapper
+
+
+# still an error: a local of a sibling function doesn't bind the loop variable
+for x in range(3):
+
+    def outer():
+        def helper():
+            x = 1
+            return x
+
+        def inner():
+            return x  # B023: 19, "x"
+
+        return inner
+
+
+# still an error: a comprehension target doesn't bind it in the enclosing function
+for x in range(3):
+
+    def outer_comp():
+        squares = [x * x for x in range(2)]
+
+        def inner():
+            return x, squares  # B023: 19, "x"
+
+        return inner
