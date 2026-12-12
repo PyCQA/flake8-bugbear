@@ -2131,7 +2131,9 @@ class BugBearVisitor(ast.NodeVisitor):
             # a function defined in this one sees its parameters and local names
             bound_names = argnames | {
                 name.id
-                for name in itertools.chain.from_iterable(map(ast.walk, body))
+                for name in itertools.chain.from_iterable(
+                    map(_scope_binding_nodes, body)
+                )
                 if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
             }
             for child in itertools.chain.from_iterable(map(ast.walk, body)):

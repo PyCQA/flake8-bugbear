@@ -334,3 +334,29 @@ for name in ["a", "b"]:
             return func(original, *args)  # B023: 24, "original"
 
         return wrapper
+
+
+# still an error: a local of a sibling function doesn't bind the loop variable
+for x in range(3):
+
+    def outer():
+        def helper():
+            x = 1
+            return x
+
+        def inner():
+            return x  # B023: 19, "x"
+
+        return inner
+
+
+# still an error: a comprehension target doesn't bind it in the enclosing function
+for x in range(3):
+
+    def outer_comp():
+        squares = [x * x for x in range(2)]
+
+        def inner():
+            return x, squares  # B023: 19, "x"
+
+        return inner
