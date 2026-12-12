@@ -1835,9 +1835,14 @@ class BugBearVisitor(ast.NodeVisitor):
                 return
 
             if isinstance(node, (ast.While, ast.For, ast.AsyncFor)):
-                bad_node_types = (ast.Return,)
+                for statement in node.body:
+                    _loop(statement, (ast.Return,))
+                # A break or continue in a loop's else suite targets an outer loop.
+                for statement in node.orelse:
+                    _loop(statement, bad_node_types)
+                return
 
-            elif isinstance(node, bad_node_types):
+            if isinstance(node, bad_node_types):
                 # All Return, Continue, Break nodes have lineno and col_offset
                 self.add_error("B012", cast(AstPositionNode, node), self.in_trystar)
 
