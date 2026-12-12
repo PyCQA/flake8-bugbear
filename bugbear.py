@@ -4105,6 +4105,13 @@ class B909Checker(ast.NodeVisitor):
             if isinstance(target, (ast.Tuple, ast.List)):
                 self.generic_visit(target)
 
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        # Defining a function does not execute its body.
+        for expression in _definition_expressions(node):
+            self.visit(expression)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
             name = _to_name_str(node.func.value)
