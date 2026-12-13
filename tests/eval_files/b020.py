@@ -1,6 +1,6 @@
 """
 Should emit:
-B020 - on lines 8, 21, 36, 58, 75, 103, and 108
+B020 - on lines 8, 21, 36, 58, 75, 103, 108, and 125
 """
 
 items = [1, 2, 3]
@@ -110,3 +110,17 @@ async def async_for_loops(items):
 
     async for item in items:
         print(item)
+
+
+# set comprehensions have their own scope too
+for var in {var for var in range(10)}:
+    print(var)
+
+
+def ok_set_comprehension_scope(obj, objects):
+    for obj.value in {obj.value for obj in objects}:
+        print(obj.value)
+
+
+for vars in {i for i in vars}:  # B020: 4, "vars"
+    print(vars)

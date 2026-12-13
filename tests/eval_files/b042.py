@@ -335,3 +335,21 @@ class MyError_explicit_not_a_base(Exception):
 class MyError_explicit_other_instance(Exception):
     def __init__(self, foo):  # B042: 4
         Exception.__init__(Exception(), foo)
+
+
+# Qualified exception bases should be treated like bare exception names.
+class RemoteFailure(errors.RemoteError):
+    def __init__(self, message): ...  # B042: 4
+
+class BadArgument(builtins.TypeError):
+    def __init__(self, message): ...  # B042: 4
+
+class QualifiedGenericFailure(errors.RemoteError[int]):
+    def __init__(self, message): ...  # B042: 4
+
+class ForwardingFailure(errors.RemoteError):
+    def __init__(self, message):
+        errors.RemoteError.__init__(self, message)
+
+class UnrelatedInterrupt(other.KeyboardInterrupt):
+    def __init__(self, message): ...

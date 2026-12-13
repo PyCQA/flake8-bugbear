@@ -480,14 +480,19 @@ def _truthy_constant_kind(node: ast.expr) -> str | None:
     return None
 
 
-def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
+def _assignment_name_nodes(assign_target: ast.expr) -> Iterator[ast.Name]:
     if isinstance(assign_target, ast.Name):
-        yield assign_target.id
+        yield assign_target
     elif isinstance(assign_target, ast.Starred):
-        yield from names_from_assignments(assign_target.value)
+        yield from _assignment_name_nodes(assign_target.value)
     elif isinstance(assign_target, (ast.List, ast.Tuple)):
         for child in assign_target.elts:
-            yield from names_from_assignments(child)
+            yield from _assignment_name_nodes(child)
+
+
+def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
+    for name in _assignment_name_nodes(assign_target):
+        yield name.id
 
 
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
@@ -3708,7 +3713,8 @@ class BugBearVisitor(ast.NodeVisitor):
             for base in node.bases:
                 if isinstance(base, ast.Subscript):
                     base = base.value
-                if isinstance(base, ast.Name) and is_exception(base.id):
+                name = _dotted_name(base)
+                if name is not None and is_exception(name.rpartition(".")[2]):
                     break
             else:
                 return
@@ -3841,9 +3847,10 @@ class BugBearVisitor(ast.NodeVisitor):
         for ancestor, child in zip(self.node_stack, self.node_stack[1:], strict=False):
             if isinstance(ancestor, (ast.For, ast.AsyncFor)) and child in ancestor.body:
                 outer_names.update(names_from_assignments(ancestor.target))
-        for name in names_from_assignments(node.target):
-            if name in outer_names and not name.startswith("_"):
-                self.add_error("B045", node.target, name)
+        for name in _assignment_name_nodes(node.target):
+            if name.id in outer_names and not name.id.startswith("_"):
+                self.add_error("B045", name, name.id)
+                outer_names.remove(name.id)
 
     def check_for_b044(self, node: ast.Assert) -> None:
         test = node.test
@@ -4147,6 +4154,13 @@ class B909Checker(ast.NodeVisitor):
         for target in node.targets:
             if isinstance(target, (ast.Tuple, ast.List)):
                 self.generic_visit(target)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        # Defining a function does not execute its body.
+        for expression in _definition_expressions(node):
+            self.visit(expression)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
@@ -4511,6 +4525,17 @@ class B913UsageFinder(NameFinder):
         if node.id == "_" and isinstance(node.ctx, ast.Load):
             super().visit_Name(node)
 
+    def visit_FunctionDef(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
+        # Defaults and decorators can read the loop target before parameters bind.
+        self.visit(_definition_expressions(node))
+        if "_" not in _function_arg_names(node.args):
+            self.visit(node.body)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
+
     def _visit_comprehension(
         self,
         generators: list[ast.comprehension],
@@ -4700,6 +4725,9 @@ class B020NameFinder(NameFinder):
         self.visit(node.generators)
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
+        self.visit(node.generators)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
         self.visit(node.generators)
 
     def visit_DictComp(self, node: ast.DictComp) -> None:
