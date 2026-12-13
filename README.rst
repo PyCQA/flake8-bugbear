@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B042: recognize module-qualified exception base classes.
+
 26.12.12
 ~~~~~~~~
 

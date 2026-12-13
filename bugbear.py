@@ -3665,7 +3665,8 @@ class BugBearVisitor(ast.NodeVisitor):
             for base in node.bases:
                 if isinstance(base, ast.Subscript):
                     base = base.value
-                if isinstance(base, ast.Name) and is_exception(base.id):
+                name = _dotted_name(base)
+                if name is not None and is_exception(name.rpartition(".")[2]):
                     break
             else:
                 return
