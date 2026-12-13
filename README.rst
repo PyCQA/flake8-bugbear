@@ -847,6 +847,8 @@ UNRELEASED
 * B909: do not report mutations inside nested function bodies merely because
   the function is defined in the loop.
 * B042: recognize module-qualified exception base classes.
+* B045: point to the reused loop variable in an unpacking target and report it
+  only once per loop.
 
 26.12.12
 ~~~~~~~~
