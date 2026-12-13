@@ -983,6 +983,47 @@ def _scope_binding_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _scope_binding_nodes(child)
 
 
+def _names_shadowed_by_nested_parameters(body: list[ast.AST]) -> set[int]:
+    """ids of the `Name` nodes in `body` that refer to a parameter of a nested function.
+
+    A nested function's own parameters are not free variables of the function
+    that contains it, so reading one of them is not a read of the same name in
+    the outer scope.  Defaults and decorators are evaluated in the outer scope,
+    so only the body of a nested function sees its parameters.
+    """
+    shadowed: set[int] = set()
+
+    def visit(node: ast.AST, bound: frozenset[str]) -> None:
+        if isinstance(node, FUNCTION_NODES):
+            args = node.args
+            outer: list[ast.AST] = [
+                *args.defaults,
+                *(default for default in args.kw_defaults if default is not None),
+            ]
+            if not isinstance(node, ast.Lambda):
+                outer.extend(node.decorator_list)
+            for child in outer:
+                visit(child, bound)
+            parameters = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+            if args.vararg:
+                parameters.append(args.vararg)
+            if args.kwarg:
+                parameters.append(args.kwarg)
+            inner = bound | {parameter.arg for parameter in parameters}
+            inner_body = [node.body] if isinstance(node, ast.Lambda) else node.body
+            for child in inner_body:
+                visit(child, inner)
+            return
+        if isinstance(node, ast.Name) and node.id in bound:
+            shadowed.add(id(node))
+        for child in ast.iter_child_nodes(node):
+            visit(child, bound)
+
+    for statement in body:
+        visit(statement, frozenset())
+    return shadowed
+
+
 def _node_binds_local(node: ast.AST, local: str) -> bool:
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return node.name == local
@@ -2193,11 +2234,13 @@ class BugBearVisitor(ast.NodeVisitor):
             # find unsafe functions
             if node not in safe_functions:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
+                shadowed = _names_shadowed_by_nested_parameters(body)
                 errors = []
                 for name in body_nodes:
                     if isinstance(name, ast.Name) and name.id not in argnames:
                         if isinstance(name.ctx, ast.Load):
-                            errors.append(name)
+                            if id(name) not in shadowed:
+                                errors.append(name)
                         elif isinstance(name.ctx, ast.Store):
                             argnames.add(name.id)
                 for err in errors:
