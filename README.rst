@@ -851,6 +851,8 @@ UNRELEASED
   only once per loop.
 * B913: report an unused ``_`` in a ``zip()`` loop when a nested function or
   lambda reads its own ``_`` parameter.
+* B020: don't report names that a set comprehension binds in its own scope,
+  as was already the case for list, dict and generator comprehensions.
 
 26.12.12
 ~~~~~~~~
