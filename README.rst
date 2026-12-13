@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B020: don't report names that a set comprehension binds in its own scope,
+  as was already the case for list, dict and generator comprehensions.
+
 26.12.12
 ~~~~~~~~
 

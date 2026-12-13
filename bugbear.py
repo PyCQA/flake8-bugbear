@@ -4659,6 +4659,9 @@ class B020NameFinder(NameFinder):
     def visit_ListComp(self, node: ast.ListComp) -> None:
         self.visit(node.generators)
 
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self.visit(node.generators)
+
     def visit_DictComp(self, node: ast.DictComp) -> None:
         self.visit(node.generators)
 
