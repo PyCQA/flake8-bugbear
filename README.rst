@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B035, B023: treat names bound by list and starred comprehension targets
+  (``for [k, v] in ...``, ``for k, *rest in ...``) as comprehension variables.
+
 26.12.12
 ~~~~~~~~
 

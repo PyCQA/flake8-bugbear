@@ -360,3 +360,9 @@ for x in range(3):
             return x, squares  # B023: 19, "x"
 
         return inner
+
+
+# list and starred comprehension targets are loop variables too
+def list_and_starred_targets(pairs):
+    ls = [lambda: x for [x, y] in pairs]  # B023: 18, "x"
+    st = [lambda: rest for x, *rest in pairs]  # B023: 18, "rest"

@@ -49,3 +49,11 @@ var_from_named_expr_nested = {
     for item in keys
     if (k := item.get("key")) is not None
 }
+
+# OK - variables from list and starred unpacking targets
+var_from_list = {k: v for [k, v] in [("a", 1), ("b", 2)]}
+var_from_nested_list = {v2: k for k, [v1, v2] in {"a": [1, 2]}.items()}
+var_from_starred = {k: rest for *rest, k in [(1, 2, "a")]}
+
+# bad - key not bound by the list target
+bad_var_not_from_list = {v3: k for [k, v1] in [("a", 1)]}  # B035: 25, "v3"

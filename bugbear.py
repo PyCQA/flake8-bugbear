@@ -2209,12 +2209,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 # For comprehensions, the iteration variables are implicitly reassigned
                 reassigned_in_loop = set()
                 for generator in loop_node.generators:
-                    if isinstance(generator.target, ast.Name):
-                        reassigned_in_loop.add(generator.target.id)
-                    elif isinstance(generator.target, ast.Tuple):
-                        reassigned_in_loop.update(
-                            self._get_names_from_tuple(generator.target)
-                        )
+                    reassigned_in_loop.update(names_from_assignments(generator.target))
             else:
                 reassigned_in_loop = set()
 
@@ -2783,22 +2778,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 return False
         return False
 
-    def _get_names_from_tuple(self, node: ast.Tuple) -> Iterator[str]:
-        for dim in node.elts:
-            if isinstance(dim, ast.Name):
-                yield dim.id
-            elif isinstance(dim, ast.Tuple):
-                yield from self._get_names_from_tuple(dim)
-
     def _get_dict_comp_loop_and_named_expr_var_names(
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
         for gen in node.generators:
-            if isinstance(gen.target, ast.Name):
-                yield gen.target.id
-            elif isinstance(gen.target, ast.Tuple):
-                yield from self._get_names_from_tuple(gen.target)
+            yield from names_from_assignments(gen.target)
 
             finder.visit(gen.ifs)
 
