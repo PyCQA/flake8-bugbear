@@ -480,14 +480,19 @@ def _truthy_constant_kind(node: ast.expr) -> str | None:
     return None
 
 
-def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
+def _assignment_name_nodes(assign_target: ast.expr) -> Iterator[ast.Name]:
     if isinstance(assign_target, ast.Name):
-        yield assign_target.id
+        yield assign_target
     elif isinstance(assign_target, ast.Starred):
-        yield from names_from_assignments(assign_target.value)
+        yield from _assignment_name_nodes(assign_target.value)
     elif isinstance(assign_target, (ast.List, ast.Tuple)):
         for child in assign_target.elts:
-            yield from names_from_assignments(child)
+            yield from _assignment_name_nodes(child)
+
+
+def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
+    for name in _assignment_name_nodes(assign_target):
+        yield name.id
 
 
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
@@ -3798,9 +3803,10 @@ class BugBearVisitor(ast.NodeVisitor):
         for ancestor, child in zip(self.node_stack, self.node_stack[1:], strict=False):
             if isinstance(ancestor, (ast.For, ast.AsyncFor)) and child in ancestor.body:
                 outer_names.update(names_from_assignments(ancestor.target))
-        for name in names_from_assignments(node.target):
-            if name in outer_names and not name.startswith("_"):
-                self.add_error("B045", node.target, name)
+        for name in _assignment_name_nodes(node.target):
+            if name.id in outer_names and not name.id.startswith("_"):
+                self.add_error("B045", name, name.id)
+                outer_names.remove(name.id)
 
     def check_for_b044(self, node: ast.Assert) -> None:
         test = node.test

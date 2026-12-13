@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B045: point to the reused loop variable in an unpacking target and report it
+  only once per loop.
+
 26.12.12
 ~~~~~~~~
 
