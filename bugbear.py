@@ -3940,6 +3940,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and node.args
             and isinstance(node.args[0], ast.Name)
             and node.args[0].id == "int"
+            and self._bare_name_is_from("builtins", "int", module_level=True)
         ):
             self.add_error("B910", node)
 
