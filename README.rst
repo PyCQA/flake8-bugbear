@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't flag a name that a function nested inside the loop's function binds as
+  one of its own parameters, as in ``return lambda x: x``.
+
 26.12.12
 ~~~~~~~~
 
