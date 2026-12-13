@@ -846,6 +846,17 @@ UNRELEASED
 
 * B025: don't report duplicates for exception expressions that aren't static
   names, such as ``except get_exc(1).Error``.
+* B909: do not report mutations inside nested function bodies merely because
+  the function is defined in the loop.
+* B042: recognize module-qualified exception base classes.
+* B045: point to the reused loop variable in an unpacking target and report it
+  only once per loop.
+* B913: report an unused ``_`` in a ``zip()`` loop when a nested function or
+  lambda reads its own ``_`` parameter.
+* B020: don't report names that a set comprehension binds in its own scope,
+  as was already the case for list, dict and generator comprehensions.
+* B023: don't flag a name that a function nested inside the loop's function binds as
+  one of its own parameters, as in ``return lambda x: x``.
 
 26.12.12
 ~~~~~~~~

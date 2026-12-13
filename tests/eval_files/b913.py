@@ -24,6 +24,15 @@ for left, right, _ in zip(xs, ys, limits):  # B913: 17
 for left, right, _ in zip(xs, ys, limits):  # B913: 17
     consume(left, right, [item for _ in xs])
 
+for left, _ in zip(xs, limits):  # B913: 10
+    consume(left, sorted(items, key=lambda _: _.name))
+
+for left, _ in zip(xs, limits):  # B913: 10
+    def transform(*, _):
+        return _.value
+
+    consume(left, transform(_=left))
+
 for left, right, _, _ in zip(xs, ys, limits, extras):  # B913: 17
     consume(left, right, _)
 
@@ -66,6 +75,15 @@ for left, right, _ in zip(xs, ys):
     consume(left, right)
 
 # No errors: these reads refer to the zip target rather than a nested binding.
+for left, _ in zip(xs, limits):
+    consume(left, lambda _=_: _)
+
+for left, _ in zip(xs, limits):
+    def transform(value):
+        return value + _  # B023: 23, "_"
+
+    consume(transform(left))
+
 for left, right, _ in zip(xs, ys, limits):
     consume(left, right, [consume(_) for item in items])
 

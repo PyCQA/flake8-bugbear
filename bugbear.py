@@ -480,14 +480,19 @@ def _truthy_constant_kind(node: ast.expr) -> str | None:
     return None
 
 
-def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
+def _assignment_name_nodes(assign_target: ast.expr) -> Iterator[ast.Name]:
     if isinstance(assign_target, ast.Name):
-        yield assign_target.id
+        yield assign_target
     elif isinstance(assign_target, ast.Starred):
-        yield from names_from_assignments(assign_target.value)
+        yield from _assignment_name_nodes(assign_target.value)
     elif isinstance(assign_target, (ast.List, ast.Tuple)):
         for child in assign_target.elts:
-            yield from names_from_assignments(child)
+            yield from _assignment_name_nodes(child)
+
+
+def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
+    for name in _assignment_name_nodes(assign_target):
+        yield name.id
 
 
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
@@ -976,6 +981,47 @@ def _scope_binding_nodes(node: ast.AST) -> Iterator[ast.AST]:
     ):
         for child in ast.iter_child_nodes(node):
             yield from _scope_binding_nodes(child)
+
+
+def _names_shadowed_by_nested_parameters(body: list[ast.AST]) -> set[int]:
+    """ids of the `Name` nodes in `body` that refer to a parameter of a nested function.
+
+    A nested function's own parameters are not free variables of the function
+    that contains it, so reading one of them is not a read of the same name in
+    the outer scope.  Defaults and decorators are evaluated in the outer scope,
+    so only the body of a nested function sees its parameters.
+    """
+    shadowed: set[int] = set()
+
+    def visit(node: ast.AST, bound: frozenset[str]) -> None:
+        if isinstance(node, FUNCTION_NODES):
+            args = node.args
+            outer: list[ast.AST] = [
+                *args.defaults,
+                *(default for default in args.kw_defaults if default is not None),
+            ]
+            if not isinstance(node, ast.Lambda):
+                outer.extend(node.decorator_list)
+            for child in outer:
+                visit(child, bound)
+            parameters = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+            if args.vararg:
+                parameters.append(args.vararg)
+            if args.kwarg:
+                parameters.append(args.kwarg)
+            inner = bound | {parameter.arg for parameter in parameters}
+            inner_body = [node.body] if isinstance(node, ast.Lambda) else node.body
+            for child in inner_body:
+                visit(child, inner)
+            return
+        if isinstance(node, ast.Name) and node.id in bound:
+            shadowed.add(id(node))
+        for child in ast.iter_child_nodes(node):
+            visit(child, bound)
+
+    for statement in body:
+        visit(statement, frozenset())
+    return shadowed
 
 
 def _node_binds_local(node: ast.AST, local: str) -> bool:
@@ -2188,11 +2234,13 @@ class BugBearVisitor(ast.NodeVisitor):
             # find unsafe functions
             if node not in safe_functions:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
+                shadowed = _names_shadowed_by_nested_parameters(body)
                 errors = []
                 for name in body_nodes:
                     if isinstance(name, ast.Name) and name.id not in argnames:
                         if isinstance(name.ctx, ast.Load):
-                            errors.append(name)
+                            if id(name) not in shadowed:
+                                errors.append(name)
                         elif isinstance(name.ctx, ast.Store):
                             argnames.add(name.id)
                 for err in errors:
@@ -3662,7 +3710,8 @@ class BugBearVisitor(ast.NodeVisitor):
             for base in node.bases:
                 if isinstance(base, ast.Subscript):
                     base = base.value
-                if isinstance(base, ast.Name) and is_exception(base.id):
+                name = _dotted_name(base)
+                if name is not None and is_exception(name.rpartition(".")[2]):
                     break
             else:
                 return
@@ -3795,9 +3844,10 @@ class BugBearVisitor(ast.NodeVisitor):
         for ancestor, child in zip(self.node_stack, self.node_stack[1:], strict=False):
             if isinstance(ancestor, (ast.For, ast.AsyncFor)) and child in ancestor.body:
                 outer_names.update(names_from_assignments(ancestor.target))
-        for name in names_from_assignments(node.target):
-            if name in outer_names and not name.startswith("_"):
-                self.add_error("B045", node.target, name)
+        for name in _assignment_name_nodes(node.target):
+            if name.id in outer_names and not name.id.startswith("_"):
+                self.add_error("B045", name, name.id)
+                outer_names.remove(name.id)
 
     def check_for_b044(self, node: ast.Assert) -> None:
         test = node.test
@@ -4101,6 +4151,13 @@ class B909Checker(ast.NodeVisitor):
         for target in node.targets:
             if isinstance(target, (ast.Tuple, ast.List)):
                 self.generic_visit(target)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        # Defining a function does not execute its body.
+        for expression in _definition_expressions(node):
+            self.visit(expression)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
@@ -4465,6 +4522,17 @@ class B913UsageFinder(NameFinder):
         if node.id == "_" and isinstance(node.ctx, ast.Load):
             super().visit_Name(node)
 
+    def visit_FunctionDef(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
+        # Defaults and decorators can read the loop target before parameters bind.
+        self.visit(_definition_expressions(node))
+        if "_" not in _function_arg_names(node.args):
+            self.visit(node.body)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
+
     def _visit_comprehension(
         self,
         generators: list[ast.comprehension],
@@ -4654,6 +4722,9 @@ class B020NameFinder(NameFinder):
         self.visit(node.generators)
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
+        self.visit(node.generators)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
         self.visit(node.generators)
 
     def visit_DictComp(self, node: ast.DictComp) -> None:
