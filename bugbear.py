@@ -4468,6 +4468,17 @@ class B913UsageFinder(NameFinder):
         if node.id == "_" and isinstance(node.ctx, ast.Load):
             super().visit_Name(node)
 
+    def visit_FunctionDef(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
+        # Defaults and decorators can read the loop target before parameters bind.
+        self.visit(_definition_expressions(node))
+        if "_" not in _function_arg_names(node.args):
+            self.visit(node.body)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
+
     def _visit_comprehension(
         self,
         generators: list[ast.comprehension],

@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B913: report an unused ``_`` in a ``zip()`` loop when a nested function or
+  lambda reads its own ``_`` parameter.
+
 26.12.12
 ~~~~~~~~
 
