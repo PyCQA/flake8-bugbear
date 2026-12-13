@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: do not report mutations inside nested function bodies merely because
+  the function is defined in the loop.
+
 26.12.12
 ~~~~~~~~
 

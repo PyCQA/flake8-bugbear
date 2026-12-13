@@ -418,3 +418,32 @@ for _ in holder.registry:
 for elem in some_list:
     some_list = some_list or []
     some_list.append(elem) # B909: 4
+
+# Only expressions evaluated when a function is defined run in this loop.
+for elem in some_list:
+    def deferred():
+        some_list.append(1)
+
+    async def deferred_async():
+        some_list.clear()
+
+    @decorate(some_list.pop())  # B909: 14
+    def eager(
+        value=some_list.pop(),  # B008: 14 # B909: 14
+        *,
+        option=some_list.pop(),  # B008: 15 # B909: 15
+    ):
+        pass
+
+    async def eager_async(
+        value=some_list.pop(),  # B008: 14 # B909: 14
+    ):
+        pass
+
+    class Eager:
+        some_list.reverse()  # B909: 8
+
+        def deferred_method(self):
+            some_list.remove(1)
+
+    some_list.append(elem)  # B909: 4
