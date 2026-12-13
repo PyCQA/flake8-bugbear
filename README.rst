@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B025: don't report duplicates for exception expressions that aren't static
+  names, such as ``except get_exc(1).Error``.
+
 26.12.12
 ~~~~~~~~
 
