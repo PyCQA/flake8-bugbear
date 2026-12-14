@@ -278,7 +278,7 @@ an Exception?
 be considered evil. They can lead to your test passing even if the
 code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
-(if using ``assertRaises``), or add the ``match`` keyword argument (if
+(if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
 (e.g. ``with self.assertRaises(Exception) as ex:``).
 
@@ -863,6 +863,8 @@ UNRELEASED
   one of its own parameters, as in ``return lambda x: x``.
 * B915: detect shared rows built by list concatenation, as in
   ``[[0] * columns + [None]] * rows``.
+* B017: don't report ``pytest.raises(Exception, check=...)``, which filters the
+  exception like ``match=`` does.
 
 26.12.12
 ~~~~~~~~
