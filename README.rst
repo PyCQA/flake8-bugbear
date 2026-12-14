@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.14
+~~~~~~~~
+
 * B025: don't report duplicates for exception expressions that aren't static
   names, such as ``except get_exc(1).Error``.
 * B910: skip ``defaultdict(int)`` when the module binds ``int`` to a different
