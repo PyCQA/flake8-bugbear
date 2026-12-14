@@ -1067,17 +1067,24 @@ def _body_shadow_state(
 
 
 def _b915_mutable_element(node: ast.expr) -> bool:
-    if isinstance(
-        node, (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
-    ):
+    if isinstance(node, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp)):
         return True
     if isinstance(node, ast.Tuple):
         return any(_b915_mutable_element(element) for element in node.elts)
+    return _b915_is_list(node)
+
+
+def _b915_is_list(node: ast.expr) -> bool:
+    if isinstance(node, (ast.List, ast.ListComp)):
+        return True
+    if not isinstance(node, ast.BinOp):
+        return False
+    if isinstance(node.op, ast.Add):
+        # An unknown operand could overload addition and return a non-list.
+        return _b915_is_list(node.left) and _b915_is_list(node.right)
     # A repeated list is still mutable, including an empty one.
-    return (
-        isinstance(node, ast.BinOp)
-        and isinstance(node.op, ast.Mult)
-        and (isinstance(node.left, ast.List) or isinstance(node.right, ast.List))
+    return isinstance(node.op, ast.Mult) and (
+        isinstance(node.left, ast.List) or isinstance(node.right, ast.List)
     )
 
 
