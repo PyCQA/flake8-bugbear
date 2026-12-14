@@ -2024,35 +2024,40 @@ class BugBearVisitor(ast.NodeVisitor):
         for item in node.items:
             item_context = item.context_expr
 
-            if (
+            if not (
                 isinstance(item_context, ast.Call)
-                and (
-                    (
-                        isinstance(item_context.func, ast.Attribute)
-                        and (
-                            item_context.func.attr == "assertRaises"
-                            or (
-                                item_context.func.attr == "raises"
-                                and isinstance(item_context.func.value, ast.Name)
-                                and item_context.func.value.id == "pytest"
-                                and "match" not in (
-                                    kwd.arg for kwd in item_context.keywords
-                                )
-                            )
-                        )
-                    )
-                    or (
-                        isinstance(item_context.func, ast.Name)
-                        and item_context.func.id == "raises"
-                        and isinstance(item_context.func.ctx, ast.Load)
-                        and "pytest.raises" in self._b005_imports
-                        and "match" not in (kwd.arg for kwd in item_context.keywords)
-                    )
-                )
                 and len(item_context.args) == 1
                 and isinstance(item_context.args[0], ast.Name)
                 and item_context.args[0].id in {"Exception", "BaseException"}
                 and not item.optional_vars
+            ):
+                continue
+
+            func = item_context.func
+            if isinstance(func, ast.Attribute) and func.attr == "assertRaises":
+                self.add_error("B017", node)
+                return
+
+            is_pytest_raises = (
+                isinstance(func, ast.Attribute)
+                and func.attr == "raises"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "pytest"
+            ) or (
+                isinstance(func, ast.Name)
+                and func.id == "raises"
+                and isinstance(func.ctx, ast.Load)
+                and "pytest.raises" in self._b005_imports
+            )
+            if is_pytest_raises and not any(
+                kw.arg == "match"
+                or (
+                    kw.arg == "check"
+                    and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value is None
+                    )
+                )
+                for kw in item_context.keywords
             ):
                 self.add_error("B017", node)
                 return

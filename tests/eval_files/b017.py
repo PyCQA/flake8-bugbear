@@ -56,6 +56,16 @@ class Foobar(unittest.TestCase):
         with raises(Exception, match="Regex is good"):
             raise Exception("Regex is good")
 
+    def predicate_raises(self) -> None:
+        with pytest.raises(Exception, check=lambda exc: isinstance(exc, ValueError)):
+            raise ValueError("Filtered by predicate")
+        with raises(BaseException, check=lambda exc: isinstance(exc, ValueError)):
+            raise ValueError("Filtered by predicate")
+        with pytest.raises(Exception, check=None):  # B017: 8
+            raise Exception("No predicate")
+        with raises(BaseException, check=None):  # B017: 8
+            raise Exception("No predicate")
+
     def non_context_manager_raises(self) -> None:
         self.assertRaises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)
         pytest.raises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)

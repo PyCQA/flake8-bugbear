@@ -278,7 +278,7 @@ an Exception?
 be considered evil. They can lead to your test passing even if the
 code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
-(if using ``assertRaises``), or add the ``match`` keyword argument (if
+(if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
 (e.g. ``with self.assertRaises(Exception) as ex:``).
 
