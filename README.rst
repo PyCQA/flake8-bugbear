@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B025: don't report duplicates for exception expressions that aren't static
+  names, such as ``except get_exc(1).Error``.
 * B910: skip ``defaultdict(int)`` when the module binds ``int`` to a different
   factory.
 * B909: do not report mutations inside nested function bodies merely because
@@ -855,6 +857,8 @@ UNRELEASED
   lambda reads its own ``_`` parameter.
 * B020: don't report names that a set comprehension binds in its own scope,
   as was already the case for list, dict and generator comprehensions.
+* B023: don't flag a name that a function nested inside the loop's function binds as
+  one of its own parameters, as in ``return lambda x: x``.
 
 26.12.12
 ~~~~~~~~

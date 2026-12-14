@@ -360,3 +360,39 @@ for x in range(3):
             return x, squares  # B023: 19, "x"
 
         return inner
+
+
+# a parameter of a function nested in the loop's function is not the loop variable
+for x in range(3):
+
+    def make_identity():
+        return lambda x: x
+
+    def make_inner():
+        def inner(x):
+            return x
+
+        return inner
+
+    def make_variadic():
+        return lambda *x, **kw: (x, kw)
+
+    def make_keyword_only():
+        return lambda a, *, x: (a, x)
+
+    def make_comprehension():
+        return [lambda x: x for _ in range(2)]
+
+
+# still an error: only the nested function's own body sees its parameters
+for x in range(3):
+
+    def make_default():
+        return lambda a=x: a  # B023: 24, "x"
+
+    def make_other():
+        return lambda y: x + y  # B023: 25, "x"
+
+    def make_outside():
+        inner = lambda x: x
+        return inner, x  # B023: 22, "x"
