@@ -3238,18 +3238,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B908", node)
 
     def check_for_b025(self, node: ast.Try | ast.TryStar) -> None:
-        seen = []
+        seen: list[str] = []
         for handler in node.handlers:
-            if isinstance(handler.type, (ast.Name, ast.Attribute)):
-                name = ".".join(compose_call_path(handler.type))
-                seen.append(name)
-            elif isinstance(handler.type, ast.Tuple):
-                # to avoid checking the same as B014, remove duplicates per except
-                uniques = set()
-                for entry in handler.type.elts:
-                    name = ".".join(compose_call_path(entry))
+            # to avoid checking the same as B014, remove duplicates per except
+            uniques: set[str] = set()
+            for entry in _flatten_excepthandler(handler.type):
+                name = _dotted_name(entry) if entry is not None else None
+                if name is not None:
                     uniques.add(name)
-                seen.extend(uniques)
+            seen.extend(uniques)
         # sort to have a deterministic output
         duplicates = sorted({x for x in seen if seen.count(x) > 1})
         for duplicate in duplicates:
@@ -3983,6 +3980,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and node.args
             and isinstance(node.args[0], ast.Name)
             and node.args[0].id == "int"
+            and self._bare_name_is_from("builtins", "int", module_level=True)
         ):
             self.add_error("B910", node)
 

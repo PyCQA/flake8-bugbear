@@ -844,6 +844,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B025: don't report duplicates for exception expressions that aren't static
+  names, such as ``except get_exc(1).Error``.
+* B910: skip ``defaultdict(int)`` when the module binds ``int`` to a different
+  factory.
 * B909: detect mutations in direct deletion targets, such as
   ``del cache[items.pop()]`` inside a loop over ``items``.
 * B909: do not report mutations inside nested function bodies merely because
