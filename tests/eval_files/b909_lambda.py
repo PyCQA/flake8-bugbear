@@ -1,7 +1,7 @@
 items = [1, 2, 3]
 callbacks = []
 
-for item in items:
+for _item in items:
     callbacks.append(lambda: items.clear())
 
     # An immediately invoked normal lambda executes during this iteration.
