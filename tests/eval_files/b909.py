@@ -329,9 +329,16 @@ for key in registry:
     del (registry, other)
     del [holder.registry, extra]
 
-# Calls inside unpacked deletion targets are still checked for mutations.
+# Calls in deletion targets can mutate the iterable while computing the target.
 for key in registry:
+    del other[registry.pop(key)] # B909: 14
+    del registry.pop(key).field # B909: 8
     del (other[registry.pop(key)], extra) # B909: 15
+    del other[registry[key]]
+
+for key in registry:
+    del other[registry.pop(key)]
+    break
 
 for _key in registry:
     registry["new"], other = 1, 2

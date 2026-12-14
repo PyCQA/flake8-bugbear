@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: detect mutations in direct deletion targets, such as
+  ``del cache[items.pop()]`` inside a loop over ``items``.
 * B909: do not report mutations inside nested function bodies merely because
   the function is defined in the loop.
 * B042: recognize module-qualified exception base classes.
