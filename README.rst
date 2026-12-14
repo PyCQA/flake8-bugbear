@@ -855,6 +855,8 @@ UNRELEASED
   as was already the case for list, dict and generator comprehensions.
 * B023: don't flag a name that a function nested inside the loop's function binds as
   one of its own parameters, as in ``return lambda x: x``.
+* B915: detect shared rows built by list concatenation, as in
+  ``[[0] * columns + [None]] * rows``.
 
 26.12.12
 ~~~~~~~~

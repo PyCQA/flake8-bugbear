@@ -14,6 +14,9 @@ values = [{x: x for x in xs}] * count  # B915: 9
 # The multidimensional-list example from the issue.
 grid = [[0] * columns] * rows  # B915: 7
 grid = [columns * [0]] * rows  # B915: 7
+grid = [[0] * columns + [None]] * rows  # B915: 7
+grid = rows * [[1] + [0] + [2]]  # B915: 7
+grid = [[x for x in xs] + [0]] * rows  # B915: 7
 values = [[]] * 2 * 3  # B915: 9
 values = [[]] * +2  # B915: 9
 
@@ -43,6 +46,10 @@ values = count * 2
 
 # No type inference for names or calls, and no unpacking inference.
 values = [item] * count
+values = [prefix + [0]] * count
+values = [[0] + suffix] * count
+values = [(1,) + (2,)] * count
+values = [[0] + [1]] * 1
 values = [list()] * count
 values = [*items] * count
 
