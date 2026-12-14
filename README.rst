@@ -865,6 +865,8 @@ UNRELEASED
   ``[[0] * columns + [None]] * rows``.
 * B017: don't report ``pytest.raises(Exception, check=...)``, which filters the
   exception like ``match=`` does.
+* B041: detect duplicate dict entries whose keys or values are signed numbers,
+  such as ``{-1: x, -1: x}``.
 
 26.12.12
 ~~~~~~~~
