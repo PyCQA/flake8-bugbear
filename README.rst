@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B025: don't report duplicates for exception expressions that aren't static
+  names, such as ``except get_exc(1).Error``.
 * B909: do not report mutations inside nested function bodies merely because
   the function is defined in the loop.
 * B042: recognize module-qualified exception base classes.
