@@ -4149,9 +4149,7 @@ class B909Checker(ast.NodeVisitor):
             for delete_target in self._unpack_targets(target)
         ):
             self._add_mutation(node)
-        for target in node.targets:
-            if isinstance(target, (ast.Tuple, ast.List)):
-                self.generic_visit(target)
+        self.generic_visit(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         # Defining a function does not execute its body.
