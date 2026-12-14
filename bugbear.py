@@ -4155,12 +4155,15 @@ class B909Checker(ast.NodeVisitor):
             if isinstance(target, (ast.Tuple, ast.List)):
                 self.generic_visit(target)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    def visit_FunctionDef(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
         # Defining a function does not execute its body.
         for expression in _definition_expressions(node):
             self.visit(expression)
 
     visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
 
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
@@ -4175,6 +4178,9 @@ class B909Checker(ast.NodeVisitor):
                 self._add_mutation(node)
 
         self.generic_visit(node)
+        if isinstance(node.func, ast.Lambda) and not _lambda_is_generator(node.func):
+            # Calling a lambda directly executes its body, unless it is a generator.
+            self.visit(node.func.body)
 
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound
@@ -4474,6 +4480,24 @@ def _definition_expressions(
     if node.returns:
         expressions.append(node.returns)
     return expressions
+
+
+def _lambda_is_generator(node: ast.Lambda) -> bool:
+    """Look for yields evaluated in this lambda's scope, not a nested one."""
+    pending: list[ast.AST] = [node.body]
+    while pending:
+        child = pending.pop()
+        if isinstance(child, (ast.Yield, ast.YieldFrom)):
+            return True
+        if isinstance(child, ast.Lambda):
+            pending.extend(_definition_expressions(child))
+        elif isinstance(
+            child, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+        ):
+            pending.append(child.generators[0].iter)
+        else:
+            pending.extend(ast.iter_child_nodes(child))
+    return False
 
 
 def _dotted_targets(target: ast.AST) -> Iterator[tuple[str, ast.Attribute]]:
