@@ -851,6 +851,9 @@ UNRELEASED
 * B042: don't take ``builtins.object`` or a known non-exception stdlib base such
   as ``abc.ABC``, ``typing.Protocol``, ``enum.Enum`` or
   ``contextlib.AbstractContextManager`` for an exception base class.
+* B022, B028, B031, B034, B905, B910, B911: recognize names assigned from a
+  module under another name at module level, e.g. ``bt()`` after
+  ``bt = itertools.batched`` or ``w()`` after ``w = warnings.warn``.
 
 26.12.14
 ~~~~~~~~

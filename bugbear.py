@@ -874,8 +874,12 @@ def _module_import_names(module: ast.Module, source: str) -> set[str]:
 
 
 def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, str]:
-    """Names bound by ``from <source> import <name> as <local>``, to ``<name>``."""
-    return {
+    """Names bound by ``from <source> import <name> as <local>``, to ``<name>``.
+
+    A module-level ``<local> = <source>.<name>`` (optionally annotated) with
+    ``<source>`` imported as a module counts too.
+    """
+    aliases = {
         alias.asname: alias.name
         for node in ast.walk(module)
         if isinstance(node, ast.ImportFrom)
@@ -884,6 +888,23 @@ def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, st
         for alias in node.names
         if alias.asname not in (None, alias.name)
     }
+    source_modules = _module_import_names(module, source)
+    for node in _module_scope_nodes(module):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if (
+            isinstance(value, ast.Attribute)
+            and isinstance(value.value, ast.Name)
+            and value.value.id in source_modules
+        ):
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id != value.attr:
+                    aliases[target.id] = value.attr
+    return aliases
 
 
 def _module_binding_is_from(
@@ -2681,7 +2702,8 @@ class BugBearVisitor(ast.NodeVisitor):
     def _imported_name(self, source: str, local: str) -> str:
         """The name that ``from <source> import <name> as <local>`` imports.
 
-        ``local`` itself if no such import binds it.
+        ``<local> = <source>.<name>`` at module level counts too. ``local``
+        itself if neither binds it.
         """
         if source not in self._from_import_aliases:
             module = self.contexts[0].node if self.contexts else None
