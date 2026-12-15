@@ -848,6 +848,9 @@ UNRELEASED
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was
   measured one character short.
+* B042: don't take ``builtins.object`` or a known non-exception stdlib base such
+  as ``abc.ABC``, ``typing.Protocol``, ``enum.Enum`` or
+  ``contextlib.AbstractContextManager`` for an exception base class.
 
 26.12.14
 ~~~~~~~~
