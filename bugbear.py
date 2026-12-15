@@ -3709,23 +3709,46 @@ class BugBearVisitor(ast.NodeVisitor):
             check(2, "maxsplit")
 
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
+        non_exception_bases = frozenset(
+            {
+                "object",
+                "ABC",
+                "AbstractContextManager",
+                "AbstractAsyncContextManager",
+                "ContextManager",
+                "AsyncContextManager",
+                "Protocol",
+                "TypedDict",
+                "NamedTuple",
+                "Enum",
+                "IntEnum",
+                "StrEnum",
+                "Flag",
+                "IntFlag",
+            }
+        )
+
         def is_exception(s: str) -> bool:
             for ending in "Exception", "Error", "Warning", "ExceptionGroup":
                 if s.endswith(ending):
                     return True
             return False
 
+        def is_non_exception_base(base: ast.expr) -> bool:
+            if isinstance(base, ast.Subscript):
+                return True
+            name = _dotted_name(base)
+            return name is not None and (
+                name == "builtins.object"
+                or name.rpartition(".")[2] in non_exception_bases
+            )
+
         # A class must inherit from a super class to be an exception, and we also
         # require the class name or any of the base names to look like an exception name.
-        # A parameterized generic base such as `ContextManager[T]` does not count as
-        # that super class unless its own name looks like an exception name, and
-        # neither does `object`, as in `class ParsedException(object)`.
-        concrete_bases = [
-            b
-            for b in node.bases
-            if not isinstance(b, ast.Subscript)
-            and not (isinstance(b, ast.Name) and b.id == "object")
-        ]
+        # Parameterized generics and known non-exception base classes such as `object`,
+        # `AbstractContextManager`, `Protocol`, `Enum`, or `ABC` do not count as an
+        # exception superclass unless their own name looks like an exception name.
+        concrete_bases = [b for b in node.bases if not is_non_exception_base(b)]
         if not (is_exception(node.name) and concrete_bases):
             for base in node.bases:
                 if isinstance(base, ast.Subscript):
