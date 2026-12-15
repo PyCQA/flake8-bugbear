@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023, B035: recognize names bound by list and starred unpacking in
+  comprehension targets.
+
 26.12.14
 ~~~~~~~~
 
