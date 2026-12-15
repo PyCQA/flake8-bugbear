@@ -3366,7 +3366,7 @@ class BugBearVisitor(ast.NodeVisitor):
         for arg in node.args:
             if self._is_infinite_iterator(arg):
                 return
-        if not any(kw.arg == "strict" for kw in node.keywords):
+        if not _has_explicit_strict(node):
             self.add_error("B905", node)
 
     def check_for_b912(self, node: ast.Call) -> None:
@@ -3381,7 +3381,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and self._bare_name_is_from("builtins", "map", module_level=True)
         ):
             return
-        if not any(kw.arg == "strict" for kw in node.keywords):
+        if not _has_explicit_strict(node):
             self.add_error("B912", node)
 
     def check_for_b913(self, node: ast.For) -> None:
@@ -4016,8 +4016,21 @@ class BugBearVisitor(ast.NodeVisitor):
                 and node.func.attr == "batched"
                 and self._is_module_name(node.func.value, "itertools")
             )
-        ) and not any(kw.arg == "strict" for kw in node.keywords):
+        ) and not _has_explicit_strict(node):
             self.add_error("B911", node)
+
+
+def _has_explicit_strict(node: ast.Call) -> bool:
+    for kw in node.keywords:
+        if kw.arg == "strict":
+            return True
+        if kw.arg is None and isinstance(kw.value, ast.Dict):
+            if any(
+                isinstance(key, ast.Constant) and key.value == "strict"
+                for key in kw.value.keys
+            ):
+                return True
+    return False
 
 
 def compose_call_path(node: ast.expr) -> Iterator[str]:
