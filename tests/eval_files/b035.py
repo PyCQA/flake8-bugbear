@@ -49,3 +49,8 @@ var_from_named_expr_nested = {
     for item in keys
     if (k := item.get("key")) is not None
 }
+
+# List targets bind names just as tuple targets do.
+list_target = {key: value for [key, value] in rows}
+nested_list_target = {key: value for _, [key, value] in rows}
+unbound_key = {v3: value for [key, value] in rows}  # B035: 15, "v3"

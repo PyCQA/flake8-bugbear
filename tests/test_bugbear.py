@@ -323,6 +323,19 @@ class BugbearTestCase(unittest.TestCase):
             ),
         )
 
+    def test_b950_last_line_without_newline(self):
+        # the last line is measured the same whether or not it ends with a newline
+        long_line = "x = " + "1" * 83  # 87 characters, just over the 86.9 limit
+        mock_options = Namespace(select=["B950"])
+        B950 = error_codes["B950"]
+        for ending in ("\n", ""):
+            with tempfile.TemporaryDirectory() as dirname:
+                path = Path(dirname) / "t.py"
+                path.write_text("y = 1\n" + long_line + ending)
+                bbc = BugBearChecker(filename=str(path), options=mock_options)
+                errors = list(bbc.run())
+            self.assertEqual(errors, self.errors(B950(2, 87, vars=(87, 79))))
+
     def test_b914_select(self):
         filename = EVAL_FILES_DIR / "b914.py"
 
