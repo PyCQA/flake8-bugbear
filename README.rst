@@ -846,6 +846,8 @@ UNRELEASED
 
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
+* B950: report a long last line that doesn't end with a newline, which was
+  measured one character short.
 
 26.12.14
 ~~~~~~~~
@@ -873,8 +875,6 @@ UNRELEASED
   exception like ``match=`` does.
 * B041: detect duplicate dict entries whose keys or values are signed numbers,
   such as ``{-1: x, -1: x}``.
-* B950: report a long last line that doesn't end with a newline, which was
-  measured one character short.
 
 26.12.12
 ~~~~~~~~
