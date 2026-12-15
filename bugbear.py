@@ -233,7 +233,8 @@ class BugBearChecker:
             max_length = self.max_line_length
             if max_doc_length is not None and lineno in doc_lines:
                 max_length = max_doc_length
-            length = len(no_comment_line) - 1
+            # The last line of a file may not end with a newline.
+            length = len(no_comment_line.rstrip("\r\n"))
             if length > 1.1 * max_length and no_comment_line.strip():
                 # Special case long URLS and paths to follow pycodestyle.
                 # Would use the `pycodestyle.maximum_line_length` directly but
