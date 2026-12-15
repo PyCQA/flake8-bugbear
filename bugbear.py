@@ -3709,24 +3709,22 @@ class BugBearVisitor(ast.NodeVisitor):
             check(2, "maxsplit")
 
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
-        non_exception_bases = frozenset(
-            {
-                "object",
-                "ABC",
-                "AbstractContextManager",
-                "AbstractAsyncContextManager",
-                "ContextManager",
-                "AsyncContextManager",
-                "Protocol",
-                "TypedDict",
-                "NamedTuple",
-                "Enum",
-                "IntEnum",
-                "StrEnum",
-                "Flag",
-                "IntFlag",
-            }
-        )
+        non_exception_bases = frozenset({
+            "object",
+            "ABC",
+            "AbstractContextManager",
+            "AbstractAsyncContextManager",
+            "ContextManager",
+            "AsyncContextManager",
+            "Protocol",
+            "TypedDict",
+            "NamedTuple",
+            "Enum",
+            "IntEnum",
+            "StrEnum",
+            "Flag",
+            "IntFlag",
+        })
 
         def is_exception(s: str) -> bool:
             for ending in "Exception", "Error", "Warning", "ExceptionGroup":
