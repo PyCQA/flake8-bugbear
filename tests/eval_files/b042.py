@@ -1,5 +1,8 @@
+import abc
 import builtins
 import configparser
+import contextlib
+import enum
 import typing
 from typing import overload
 
@@ -353,3 +356,35 @@ class ForwardingFailure(errors.RemoteError):
 
 class UnrelatedInterrupt(other.KeyboardInterrupt):
     def __init__(self, message): ...
+
+
+# Known non-exception bases should not trigger B042 even without type parameters
+class QualifiedObjectException(builtins.object):
+    def __init__(self, x): ...
+
+class FailOnUnparameterizedException(typing.ContextManager):
+    def __init__(self, x): ...
+
+class FailOnAbstractContextError(contextlib.AbstractContextManager):
+    def __init__(self, x): ...
+
+class ErrorProtocol(typing.Protocol):
+    def __init__(self, x): ...
+
+class StatusError(enum.Enum):
+    def __init__(self, x): ...
+
+class AbstractError(abc.ABC):
+    def __init__(self, x):
+        self.x = x
+
+    @abc.abstractmethod
+    def handle(self): ...
+
+
+class RealAbstractError(abc.ABC, Exception):
+    def __init__(self, x):  # B042: 4
+        self.x = x
+
+    @abc.abstractmethod
+    def handle(self): ...
