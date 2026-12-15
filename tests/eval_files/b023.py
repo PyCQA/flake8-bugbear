@@ -396,3 +396,9 @@ for x in range(3):
     def make_outside():
         inner = lambda x: x
         return inner, x  # B023: 22, "x"
+
+
+def unpacked_comprehensions(rows):
+    [lambda: k for [k, v] in rows]  # B023: 13, "k"
+    [lambda: rest for k, *rest in rows]  # B023: 13, "rest"
+    [lambda k=k: k for [k, v] in rows]
