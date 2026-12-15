@@ -233,7 +233,8 @@ class BugBearChecker:
             max_length = self.max_line_length
             if max_doc_length is not None and lineno in doc_lines:
                 max_length = max_doc_length
-            length = len(no_comment_line) - 1
+            # The last line of a file may not end with a newline.
+            length = len(no_comment_line.rstrip("\r\n"))
             if length > 1.1 * max_length and no_comment_line.strip():
                 # Special case long URLS and paths to follow pycodestyle.
                 # Would use the `pycodestyle.maximum_line_length` directly but
@@ -2296,14 +2297,11 @@ class BugBearVisitor(ast.NodeVisitor):
                 loop_node, (ast.GeneratorExp, ast.SetComp, ast.ListComp, ast.DictComp)
             ):
                 # For comprehensions, the iteration variables are implicitly reassigned
-                reassigned_in_loop = set()
-                for generator in loop_node.generators:
-                    if isinstance(generator.target, ast.Name):
-                        reassigned_in_loop.add(generator.target.id)
-                    elif isinstance(generator.target, ast.Tuple):
-                        reassigned_in_loop.update(
-                            self._get_names_from_tuple(generator.target)
-                        )
+                reassigned_in_loop = {
+                    name
+                    for generator in loop_node.generators
+                    for name in names_from_assignments(generator.target)
+                }
             else:
                 reassigned_in_loop = set()
 
@@ -2873,23 +2871,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 return False
         return False
 
-    def _get_names_from_tuple(self, node: ast.Tuple) -> Iterator[str]:
-        for dim in node.elts:
-            if isinstance(dim, ast.Name):
-                yield dim.id
-            elif isinstance(dim, ast.Tuple):
-                yield from self._get_names_from_tuple(dim)
-
     def _get_dict_comp_loop_and_named_expr_var_names(
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
         for gen in node.generators:
-            if isinstance(gen.target, ast.Name):
-                yield gen.target.id
-            elif isinstance(gen.target, ast.Tuple):
-                yield from self._get_names_from_tuple(gen.target)
-
+            yield from names_from_assignments(gen.target)
             finder.visit(gen.ifs)
 
         yield from finder.names.keys()
@@ -3731,23 +3718,44 @@ class BugBearVisitor(ast.NodeVisitor):
             check(2, "maxsplit")
 
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
+        non_exception_bases = frozenset({
+            "object",
+            "ABC",
+            "AbstractContextManager",
+            "AbstractAsyncContextManager",
+            "ContextManager",
+            "AsyncContextManager",
+            "Protocol",
+            "TypedDict",
+            "NamedTuple",
+            "Enum",
+            "IntEnum",
+            "StrEnum",
+            "Flag",
+            "IntFlag",
+        })
+
         def is_exception(s: str) -> bool:
             for ending in "Exception", "Error", "Warning", "ExceptionGroup":
                 if s.endswith(ending):
                     return True
             return False
 
+        def is_non_exception_base(base: ast.expr) -> bool:
+            if isinstance(base, ast.Subscript):
+                return True
+            name = _dotted_name(base)
+            return name is not None and (
+                name == "builtins.object"
+                or name.rpartition(".")[2] in non_exception_bases
+            )
+
         # A class must inherit from a super class to be an exception, and we also
         # require the class name or any of the base names to look like an exception name.
-        # A parameterized generic base such as `ContextManager[T]` does not count as
-        # that super class unless its own name looks like an exception name, and
-        # neither does `object`, as in `class ParsedException(object)`.
-        concrete_bases = [
-            b
-            for b in node.bases
-            if not isinstance(b, ast.Subscript)
-            and not (isinstance(b, ast.Name) and b.id == "object")
-        ]
+        # Parameterized generics and known non-exception base classes such as `object`,
+        # `AbstractContextManager`, `Protocol`, `Enum`, or `ABC` do not count as an
+        # exception superclass unless their own name looks like an exception name.
+        concrete_bases = [b for b in node.bases if not is_non_exception_base(b)]
         if not (is_exception(node.name) and concrete_bases):
             for base in node.bases:
                 if isinstance(base, ast.Subscript):
