@@ -22,3 +22,7 @@ _ = zip([1, 2, 3], itertools.repeat(1, times=None))
 _ = zip([1, 2, 3], itertools.repeat(1, 1)) # B905: 4
 _ = zip([1, 2, 3], itertools.repeat(1, times=4)) # B905: 4
 _ = zip([1, 2, 3], itertools.repeat(object=1, times=4)) # B905: 4
+
+_ = zip("a", "b", **{"strict": False})
+_ = zip("a", "b", **{})  # B905: 4
+_ = zip("a", "b", **options)  # B905: 4

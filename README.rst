@@ -854,6 +854,8 @@ UNRELEASED
 * B022, B028, B031, B034, B905, B910, B911: recognize names assigned from a
   module under another name at module level, e.g. ``bt()`` after
   ``bt = itertools.batched`` or ``w()`` after ``w = warnings.warn``.
+* B905, B911, B912: recognize ``strict`` given in an unpacked dict literal, as in
+  ``zip(a, b, **{"strict": False})``.
 
 26.12.14
 ~~~~~~~~
