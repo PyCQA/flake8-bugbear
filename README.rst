@@ -866,6 +866,8 @@ UNRELEASED
   branches of a conditional expression whose result is tested.
 * B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
   ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
+* B046: recognize dictionary displays and imports of ``builtins.dict`` in
+  ``fromkeys()`` calls, and skip shadowed ``dict`` and ``OrderedDict`` names.
 * B014, B047: respect exception names rebound by a function parameter, local
   import, assignment or class definition.
 * B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
