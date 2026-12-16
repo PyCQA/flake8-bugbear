@@ -6,3 +6,5 @@ _ = map()
 _ = map(lambda x: x, "a")
 _ = map(lambda x: x, "a", "b", strict=False)
 _ = map(lambda x: x, "a", "b", "c", strict=True)
+
+_ = map(pow, "a", "b", **{"strict": flag})

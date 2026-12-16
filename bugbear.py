@@ -23,7 +23,7 @@ import pycodestyle  # type: ignore
 from attrs import define, field
 from flake8.exceptions import PluginExecutionFailed
 
-__version__ = "26.12.12"
+__version__ = "26.12.14"
 
 LOG = logging.getLogger("flake8.bugbear")
 CONTEXTFUL_NODES = (
@@ -233,7 +233,8 @@ class BugBearChecker:
             max_length = self.max_line_length
             if max_doc_length is not None and lineno in doc_lines:
                 max_length = max_doc_length
-            length = len(no_comment_line) - 1
+            # The last line of a file may not end with a newline.
+            length = len(no_comment_line.rstrip("\r\n"))
             if length > 1.1 * max_length and no_comment_line.strip():
                 # Special case long URLS and paths to follow pycodestyle.
                 # Would use the `pycodestyle.maximum_line_length` directly but
@@ -873,8 +874,12 @@ def _module_import_names(module: ast.Module, source: str) -> set[str]:
 
 
 def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, str]:
-    """Names bound by ``from <source> import <name> as <local>``, to ``<name>``."""
-    return {
+    """Names bound by ``from <source> import <name> as <local>``, to ``<name>``.
+
+    A module-level ``<local> = <source>.<name>`` (optionally annotated) with
+    ``<source>`` imported as a module counts too.
+    """
+    aliases = {
         alias.asname: alias.name
         for node in ast.walk(module)
         if isinstance(node, ast.ImportFrom)
@@ -883,6 +888,23 @@ def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, st
         for alias in node.names
         if alias.asname not in (None, alias.name)
     }
+    source_modules = _module_import_names(module, source)
+    for node in _module_scope_nodes(module):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if (
+            isinstance(value, ast.Attribute)
+            and isinstance(value.value, ast.Name)
+            and value.value.id in source_modules
+        ):
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id != value.attr:
+                    aliases[target.id] = value.attr
+    return aliases
 
 
 def _module_binding_is_from(
@@ -1067,17 +1089,24 @@ def _body_shadow_state(
 
 
 def _b915_mutable_element(node: ast.expr) -> bool:
-    if isinstance(
-        node, (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
-    ):
+    if isinstance(node, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp)):
         return True
     if isinstance(node, ast.Tuple):
         return any(_b915_mutable_element(element) for element in node.elts)
+    return _b915_is_list(node)
+
+
+def _b915_is_list(node: ast.expr) -> bool:
+    if isinstance(node, (ast.List, ast.ListComp)):
+        return True
+    if not isinstance(node, ast.BinOp):
+        return False
+    if isinstance(node.op, ast.Add):
+        # An unknown operand could overload addition and return a non-list.
+        return _b915_is_list(node.left) and _b915_is_list(node.right)
     # A repeated list is still mutable, including an empty one.
-    return (
-        isinstance(node, ast.BinOp)
-        and isinstance(node.op, ast.Mult)
-        and (isinstance(node.left, ast.List) or isinstance(node.right, ast.List))
+    return isinstance(node.op, ast.Mult) and (
+        isinstance(node.left, ast.List) or isinstance(node.right, ast.List)
     )
 
 
@@ -1733,6 +1762,14 @@ class BugBearVisitor(ast.NodeVisitor):
         def convert_to_value(item: ast.expr | None) -> Any:
             if isinstance(item, ast.Constant):
                 return item.value
+            elif (
+                isinstance(item, ast.UnaryOp)
+                and isinstance(item.op, (ast.UAdd, ast.USub))
+                and isinstance(item.operand, ast.Constant)
+                and isinstance(item.operand.value, (int, float, complex))
+            ):
+                value = item.operand.value
+                return -value if isinstance(item.op, ast.USub) else +value
             elif isinstance(item, ast.Tuple):
                 return tuple(convert_to_value(i) for i in item.elts)
             elif isinstance(item, ast.Name):
@@ -2024,35 +2061,40 @@ class BugBearVisitor(ast.NodeVisitor):
         for item in node.items:
             item_context = item.context_expr
 
-            if (
+            if not (
                 isinstance(item_context, ast.Call)
-                and (
-                    (
-                        isinstance(item_context.func, ast.Attribute)
-                        and (
-                            item_context.func.attr == "assertRaises"
-                            or (
-                                item_context.func.attr == "raises"
-                                and isinstance(item_context.func.value, ast.Name)
-                                and item_context.func.value.id == "pytest"
-                                and "match" not in (
-                                    kwd.arg for kwd in item_context.keywords
-                                )
-                            )
-                        )
-                    )
-                    or (
-                        isinstance(item_context.func, ast.Name)
-                        and item_context.func.id == "raises"
-                        and isinstance(item_context.func.ctx, ast.Load)
-                        and "pytest.raises" in self._b005_imports
-                        and "match" not in (kwd.arg for kwd in item_context.keywords)
-                    )
-                )
                 and len(item_context.args) == 1
                 and isinstance(item_context.args[0], ast.Name)
                 and item_context.args[0].id in {"Exception", "BaseException"}
                 and not item.optional_vars
+            ):
+                continue
+
+            func = item_context.func
+            if isinstance(func, ast.Attribute) and func.attr == "assertRaises":
+                self.add_error("B017", node)
+                return
+
+            is_pytest_raises = (
+                isinstance(func, ast.Attribute)
+                and func.attr == "raises"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "pytest"
+            ) or (
+                isinstance(func, ast.Name)
+                and func.id == "raises"
+                and isinstance(func.ctx, ast.Load)
+                and "pytest.raises" in self._b005_imports
+            )
+            if is_pytest_raises and not any(
+                kw.arg == "match"
+                or (
+                    kw.arg == "check"
+                    and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value is None
+                    )
+                )
+                for kw in item_context.keywords
             ):
                 self.add_error("B017", node)
                 return
@@ -2255,14 +2297,11 @@ class BugBearVisitor(ast.NodeVisitor):
                 loop_node, (ast.GeneratorExp, ast.SetComp, ast.ListComp, ast.DictComp)
             ):
                 # For comprehensions, the iteration variables are implicitly reassigned
-                reassigned_in_loop = set()
-                for generator in loop_node.generators:
-                    if isinstance(generator.target, ast.Name):
-                        reassigned_in_loop.add(generator.target.id)
-                    elif isinstance(generator.target, ast.Tuple):
-                        reassigned_in_loop.update(
-                            self._get_names_from_tuple(generator.target)
-                        )
+                reassigned_in_loop = {
+                    name
+                    for generator in loop_node.generators
+                    for name in names_from_assignments(generator.target)
+                }
             else:
                 reassigned_in_loop = set()
 
@@ -2663,7 +2702,8 @@ class BugBearVisitor(ast.NodeVisitor):
     def _imported_name(self, source: str, local: str) -> str:
         """The name that ``from <source> import <name> as <local>`` imports.
 
-        ``local`` itself if no such import binds it.
+        ``<local> = <source>.<name>`` at module level counts too. ``local``
+        itself if neither binds it.
         """
         if source not in self._from_import_aliases:
             module = self.contexts[0].node if self.contexts else None
@@ -2831,23 +2871,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 return False
         return False
 
-    def _get_names_from_tuple(self, node: ast.Tuple) -> Iterator[str]:
-        for dim in node.elts:
-            if isinstance(dim, ast.Name):
-                yield dim.id
-            elif isinstance(dim, ast.Tuple):
-                yield from self._get_names_from_tuple(dim)
-
     def _get_dict_comp_loop_and_named_expr_var_names(
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
         for gen in node.generators:
-            if isinstance(gen.target, ast.Name):
-                yield gen.target.id
-            elif isinstance(gen.target, ast.Tuple):
-                yield from self._get_names_from_tuple(gen.target)
-
+            yield from names_from_assignments(gen.target)
             finder.visit(gen.ifs)
 
         yield from finder.names.keys()
@@ -3238,18 +3267,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B908", node)
 
     def check_for_b025(self, node: ast.Try | ast.TryStar) -> None:
-        seen = []
+        seen: list[str] = []
         for handler in node.handlers:
-            if isinstance(handler.type, (ast.Name, ast.Attribute)):
-                name = ".".join(compose_call_path(handler.type))
-                seen.append(name)
-            elif isinstance(handler.type, ast.Tuple):
-                # to avoid checking the same as B014, remove duplicates per except
-                uniques = set()
-                for entry in handler.type.elts:
-                    name = ".".join(compose_call_path(entry))
+            # to avoid checking the same as B014, remove duplicates per except
+            uniques: set[str] = set()
+            for entry in _flatten_excepthandler(handler.type):
+                name = _dotted_name(entry) if entry is not None else None
+                if name is not None:
                     uniques.add(name)
-                seen.extend(uniques)
+            seen.extend(uniques)
         # sort to have a deterministic output
         duplicates = sorted({x for x in seen if seen.count(x) > 1})
         for duplicate in duplicates:
@@ -3349,7 +3375,7 @@ class BugBearVisitor(ast.NodeVisitor):
         for arg in node.args:
             if self._is_infinite_iterator(arg):
                 return
-        if not any(kw.arg == "strict" for kw in node.keywords):
+        if not _has_explicit_strict(node):
             self.add_error("B905", node)
 
     def check_for_b912(self, node: ast.Call) -> None:
@@ -3364,7 +3390,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and self._bare_name_is_from("builtins", "map", module_level=True)
         ):
             return
-        if not any(kw.arg == "strict" for kw in node.keywords):
+        if not _has_explicit_strict(node):
             self.add_error("B912", node)
 
     def check_for_b913(self, node: ast.For) -> None:
@@ -3692,23 +3718,44 @@ class BugBearVisitor(ast.NodeVisitor):
             check(2, "maxsplit")
 
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
+        non_exception_bases = frozenset({
+            "object",
+            "ABC",
+            "AbstractContextManager",
+            "AbstractAsyncContextManager",
+            "ContextManager",
+            "AsyncContextManager",
+            "Protocol",
+            "TypedDict",
+            "NamedTuple",
+            "Enum",
+            "IntEnum",
+            "StrEnum",
+            "Flag",
+            "IntFlag",
+        })
+
         def is_exception(s: str) -> bool:
             for ending in "Exception", "Error", "Warning", "ExceptionGroup":
                 if s.endswith(ending):
                     return True
             return False
 
+        def is_non_exception_base(base: ast.expr) -> bool:
+            if isinstance(base, ast.Subscript):
+                return True
+            name = _dotted_name(base)
+            return name is not None and (
+                name == "builtins.object"
+                or name.rpartition(".")[2] in non_exception_bases
+            )
+
         # A class must inherit from a super class to be an exception, and we also
         # require the class name or any of the base names to look like an exception name.
-        # A parameterized generic base such as `ContextManager[T]` does not count as
-        # that super class unless its own name looks like an exception name, and
-        # neither does `object`, as in `class ParsedException(object)`.
-        concrete_bases = [
-            b
-            for b in node.bases
-            if not isinstance(b, ast.Subscript)
-            and not (isinstance(b, ast.Name) and b.id == "object")
-        ]
+        # Parameterized generics and known non-exception base classes such as `object`,
+        # `AbstractContextManager`, `Protocol`, `Enum`, or `ABC` do not count as an
+        # exception superclass unless their own name looks like an exception name.
+        concrete_bases = [b for b in node.bases if not is_non_exception_base(b)]
         if not (is_exception(node.name) and concrete_bases):
             for base in node.bases:
                 if isinstance(base, ast.Subscript):
@@ -3983,6 +4030,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and node.args
             and isinstance(node.args[0], ast.Name)
             and node.args[0].id == "int"
+            and self._bare_name_is_from("builtins", "int", module_level=True)
         ):
             self.add_error("B910", node)
 
@@ -3998,8 +4046,21 @@ class BugBearVisitor(ast.NodeVisitor):
                 and node.func.attr == "batched"
                 and self._is_module_name(node.func.value, "itertools")
             )
-        ) and not any(kw.arg == "strict" for kw in node.keywords):
+        ) and not _has_explicit_strict(node):
             self.add_error("B911", node)
+
+
+def _has_explicit_strict(node: ast.Call) -> bool:
+    for kw in node.keywords:
+        if kw.arg == "strict":
+            return True
+        if kw.arg is None and isinstance(kw.value, ast.Dict):
+            if any(
+                isinstance(key, ast.Constant) and key.value == "strict"
+                for key in kw.value.keys
+            ):
+                return True
+    return False
 
 
 def compose_call_path(node: ast.expr) -> Iterator[str]:
@@ -4151,9 +4212,7 @@ class B909Checker(ast.NodeVisitor):
             for delete_target in self._unpack_targets(target)
         ):
             self._add_mutation(node)
-        for target in node.targets:
-            if isinstance(target, (ast.Tuple, ast.List)):
-                self.generic_visit(target)
+        self.generic_visit(node)
 
     def visit_FunctionDef(
         self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
@@ -4178,8 +4237,8 @@ class B909Checker(ast.NodeVisitor):
                 self._add_mutation(node)
 
         self.generic_visit(node)
-        if isinstance(node.func, ast.Lambda) and not _lambda_is_generator(node.func):
-            # Calling a lambda directly executes its body, unless it is a generator.
+        if isinstance(node.func, ast.Lambda):
+            # Check the body of a directly invoked lambda.
             self.visit(node.func.body)
 
     def visit_If(self, node: ast.If) -> None:
@@ -4480,24 +4539,6 @@ def _definition_expressions(
     if node.returns:
         expressions.append(node.returns)
     return expressions
-
-
-def _lambda_is_generator(node: ast.Lambda) -> bool:
-    """Look for yields evaluated in this lambda's scope, not a nested one."""
-    pending: list[ast.AST] = [node.body]
-    while pending:
-        child = pending.pop()
-        if isinstance(child, (ast.Yield, ast.YieldFrom)):
-            return True
-        if isinstance(child, ast.Lambda):
-            pending.extend(_definition_expressions(child))
-        elif isinstance(
-            child, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-        ):
-            pending.append(child.generators[0].iter)
-        else:
-            pending.extend(ast.iter_child_nodes(child))
-    return False
 
 
 def _dotted_targets(target: ast.AST) -> Iterator[tuple[str, ast.Attribute]]:

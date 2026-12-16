@@ -278,7 +278,7 @@ an Exception?
 be considered evil. They can lead to your test passing even if the
 code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
-(if using ``assertRaises``), or add the ``match`` keyword argument (if
+(if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
 (e.g. ``with self.assertRaises(Exception) as ex:``).
 
@@ -845,6 +845,28 @@ UNRELEASED
 ~~~~~~~~~~
 
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
+* B023, B035: recognize names bound by list and starred unpacking in
+  comprehension targets.
+* B950: report a long last line that doesn't end with a newline, which was
+  measured one character short.
+* B042: don't take ``builtins.object`` or a known non-exception stdlib base such
+  as ``abc.ABC``, ``typing.Protocol``, ``enum.Enum`` or
+  ``contextlib.AbstractContextManager`` for an exception base class.
+* B022, B028, B031, B034, B905, B910, B911: recognize names assigned from a
+  module under another name at module level, e.g. ``bt()`` after
+  ``bt = itertools.batched`` or ``w()`` after ``w = warnings.warn``.
+* B905, B911, B912: recognize ``strict`` given in an unpacked dict literal, as in
+  ``zip(a, b, **{"strict": False})``.
+
+26.12.14
+~~~~~~~~
+
+* B025: don't report duplicates for exception expressions that aren't static
+  names, such as ``except get_exc(1).Error``.
+* B910: skip ``defaultdict(int)`` when the module binds ``int`` to a different
+  factory.
+* B909: detect mutations in direct deletion targets, such as
+  ``del cache[items.pop()]`` inside a loop over ``items``.
 * B909: do not report mutations inside nested function bodies merely because
   the function is defined in the loop.
 * B042: recognize module-qualified exception base classes.
@@ -856,6 +878,12 @@ UNRELEASED
   as was already the case for list, dict and generator comprehensions.
 * B023: don't flag a name that a function nested inside the loop's function binds as
   one of its own parameters, as in ``return lambda x: x``.
+* B915: detect shared rows built by list concatenation, as in
+  ``[[0] * columns + [None]] * rows``.
+* B017: don't report ``pytest.raises(Exception, check=...)``, which filters the
+  exception like ``match=`` does.
+* B041: detect duplicate dict entries whose keys or values are signed numbers,
+  such as ``{-1: x, -1: x}``.
 
 26.12.12
 ~~~~~~~~
