@@ -258,7 +258,7 @@ for _, group in groupby(items):
 
 # A nested loop that rebinds the name refers to the new value in its body
 for _, group in groupby(items):
-    for _, group in groupby(group):  # B045: 8, "group"  # B020: 11, "group"
+    for _, group in groupby(group):  # B020: 11, "group"  # B045: 11, "group"
         print(group)
         print(group)  # B031: 14, "group"
 
@@ -272,3 +272,20 @@ for _, group in groupby(items):
     print(group)
     for group in group:  # B020: 8, "group"  # B045: 8, "group"  # B031: 17, "group"
         print(group)
+
+# Only a name the nested loop assigns rebinds it, not one it reads
+for _, group in groupby(items):
+    for d[group] in range(3):
+        print(d, group)  # B031: 17, "group"
+
+for _, group in groupby(items):
+    for group.x in range(3):
+        print(group)  # B031: 14, "group"
+
+# The nested loop's else still sees the outer group if the loop never ran
+for _, group in groupby(items):
+    print(group)
+    for _x, group in enumerate(items):  # B045: 12, "group"
+        print(group)
+    else:
+        print(group)  # B031: 14, "group"

@@ -2643,13 +2643,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.iter, group_name, num_usages, repeated
             )
             if any(
-                isinstance(n, ast.Name) and n.id == group_name
+                isinstance(n, ast.Name)
+                and isinstance(n.ctx, ast.Store)
+                and n.id == group_name
                 for n in ast.walk(node.target)
             ):
                 # The nested loop rebinds the name, so references in its body
                 # are to the new value, e.g. `for _, group in groupby(group)`.
-                # A nested groupby() loop is checked on its own.
-                return num_usages
+                # A nested groupby() loop is checked on its own. If the loop
+                # never runs, its else clause still sees the outer group.
+                return self._check_b031_group_usages(
+                    node.orelse, group_name, num_usages, repeated
+                )
             # Any body reference may run once per nested loop iteration.
             # A nested loop may never run, so its assignments are not definite.
             num_usages = max(
