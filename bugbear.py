@@ -550,6 +550,14 @@ class ExceptBaseExceptionVisitor(ast.NodeVisitor):
             return  # entered a nested except - stop searching
         super().generic_visit(node)
 
+    def visit_FunctionDef(  # noqa: B906
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> None:
+        # Defining a function does not execute the re-raises in its body.
+        pass
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
 
 @define
 class B040CaughtException:

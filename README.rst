@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B036: do not count re-raises in nested function or method bodies as re-raising
+  the exception handled by the enclosing ``except`` clause.
+
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was
