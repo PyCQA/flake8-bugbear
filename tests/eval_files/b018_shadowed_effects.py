@@ -1,19 +1,16 @@
 """
 Should emit:
-B018 - on line 25
+B018 - on lines 22, 31, 39
 """
 
 # The module's own len() is not the builtin, so calling it as a statement may
 # well do the work. The same goes for a name imported from elsewhere.
-import os
+from mylib import sorted
 
 
 def len(items):
-    os.stat("probe")
+    print(items)
     return 0
-
-
-from mylib import sorted  # noqa: E402
 
 
 def use(items):
@@ -23,3 +20,20 @@ def use(items):
 
 def check(items):
     tuple(items)  # B018: 4, "Call"
+
+
+# A method named like a builtin does not replace the builtin.
+class Sized:
+    def max(self): ...
+
+
+def use_max(items):
+    max(items)  # B018: 4, "Call"
+
+
+# Nor does a parameter of an unrelated function.
+def f(any=any): ...
+
+
+def g(items):
+    any(items)  # B018: 4, "Call"

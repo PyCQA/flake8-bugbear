@@ -869,6 +869,8 @@ UNRELEASED
   import, assignment or class definition.
 * B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
   ``rotate`` on a deque during iteration.
+* B018: don't report a call such as ``len(x)`` when the module binds that name
+  itself, as in ``def len(...)`` or ``from mylib import sorted``.
 
 26.12.14
 ~~~~~~~~
