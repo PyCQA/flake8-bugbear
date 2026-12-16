@@ -856,6 +856,8 @@ UNRELEASED
   ``bt = itertools.batched`` or ``w()`` after ``w = warnings.warn``.
 * B905, B911, B912: recognize ``strict`` given in an unpacked dict literal, as in
   ``zip(a, b, **{"strict": False})``.
+* B031, B911: don't flag ``groupby()`` or ``batched()`` imported from
+  ``itertools`` when a function's parameter or local variable rebinds that name.
 
 26.12.14
 ~~~~~~~~

@@ -2798,7 +2798,8 @@ class BugBearVisitor(ast.NodeVisitor):
         We emit a warning when the generator returned by `groupby()` is used
         more than once inside a loop body or when it's used in a nested loop.
         A bare ``groupby()`` counts only when that name is itertools or unbound,
-        as does ``gb()`` after ``from itertools import groupby as gb``.
+        as does ``gb()`` after ``from itertools import groupby as gb``, unless
+        an enclosing function or class rebinds it.
         """
         # for <loop_node.target> in <loop_node.iter>: ...
         if isinstance(loop_node.iter, ast.Call):
@@ -2807,6 +2808,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 isinstance(node.func, ast.Name)
                 and self._imported_name("itertools", node.func.id) == "groupby"
                 and self._bare_name_is_from("itertools", "groupby", local=node.func.id)
+                and not self._is_locally_shadowed("itertools", "groupby", node.func.id)
             ) or (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "groupby"
@@ -4040,6 +4042,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 isinstance(node.func, ast.Name)
                 and self._imported_name("itertools", node.func.id) == "batched"
                 and self._bare_name_is_from("itertools", "batched", local=node.func.id)
+                and not self._is_locally_shadowed("itertools", "batched", node.func.id)
             )
             or (
                 isinstance(node.func, ast.Attribute)
