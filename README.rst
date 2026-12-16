@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B014, B047: respect exception names rebound by a function parameter, local
+  import, assignment or class definition.
+
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was

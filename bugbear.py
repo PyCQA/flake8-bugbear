@@ -2022,6 +2022,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 name
                 for name in names
                 if not self._bare_name_is_from("builtins", name, module_level=True)
+                or self._is_locally_shadowed("builtins", name, name)
             )
             maybe_error = _check_redundant_excepthandlers(
                 names, node, self.in_trystar, shadowed
@@ -3305,8 +3306,9 @@ class BugBearVisitor(ast.NodeVisitor):
                     continue
                 # The module's own class or import of the same name, as in
                 # `from mylib import TimeoutError`, is not the builtin.
-                if handler.type is not None and not self._bare_name_is_from(
-                    "builtins", name, module_level=True
+                if handler.type is not None and (
+                    not self._bare_name_is_from("builtins", name, module_level=True)
+                    or self._is_locally_shadowed("builtins", name, name)
                 ):
                     continue
                 for caught_name, caught_exc in caught:
