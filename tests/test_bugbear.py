@@ -22,6 +22,7 @@ from bugbear import (
     BugBearChecker,
     BugBearVisitor,
     _implicit_string_concatenations,
+    _module_import_names,
     error,
     error_codes,
 )
@@ -234,6 +235,25 @@ def test_nested_loop_bindings(source, expected):
     visitor.visit(ast.parse(source))
     errors = [error for error in visitor.errors if error.message.startswith("B045")]
     assert [error.vars[0] for error in errors] == expected
+
+
+def test_b018_reuses_module_import_scan() -> None:
+    from unittest.mock import patch
+
+    scan_counts = []
+    for call_count in (1, 3):
+        source = "def example():\n" + "    len([])\n" * call_count
+        visitor = BugBearVisitor(filename="example.py", lines=source.splitlines())
+        with patch("bugbear._module_import_names", wraps=_module_import_names) as scan:
+            visitor.visit(ast.parse(source))
+        assert sum(error.message.startswith("B018") for error in visitor.errors) == (
+            call_count
+        )
+        scan_counts.append(
+            sum(call.args[1] == "builtins" for call in scan.call_args_list)
+        )
+
+    assert 0 < scan_counts[0] == scan_counts[1]
 
 
 @pytest.mark.parametrize("star", ["", "*"])

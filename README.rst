@@ -844,6 +844,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* Reuse cached module imports when resolving names in local scopes.
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.

@@ -2763,11 +2763,12 @@ class BugBearVisitor(ast.NodeVisitor):
         if len(self.contexts) <= 1:
             return shadowed
         module = self.contexts[0].node
-        source_modules = (
-            self._module_names.setdefault(source, _module_import_names(module, source))
-            if isinstance(module, ast.Module)
-            else set()
-        )
+        if isinstance(module, ast.Module):
+            if source not in self._module_names:
+                self._module_names[source] = _module_import_names(module, source)
+            source_modules = self._module_names[source]
+        else:
+            source_modules = set()
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
