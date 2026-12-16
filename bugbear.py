@@ -2873,7 +2873,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 return True
             elif isinstance(parent, ast.NamedExpr):
                 child = parent
-            elif isinstance(parent, (ast.If, ast.IfExp, ast.While, ast.Assert)):
+            elif isinstance(parent, ast.IfExp):
+                # Its condition is always tested. The selected branch supplies
+                # a value whose use depends on the enclosing expression.
+                if parent.test is child:
+                    return True
+                child = parent
+            elif isinstance(parent, ast.match_case):
+                return parent.guard is child
+            elif isinstance(parent, (ast.If, ast.While, ast.Assert)):
                 return parent.test is child
             elif isinstance(parent, ast.comprehension):
                 return child in parent.ifs
