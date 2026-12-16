@@ -51,6 +51,18 @@ if needle and haystack.find(needle):  # B048: 14
     pass
 
 
+match needle:
+    case str() if haystack.find(needle):  # B048: 18
+        pass
+    case _ if haystack.rfind(needle) != -1:
+        pass
+
+if haystack.find(needle) if needle else 0:  # B048: 3
+    pass
+
+# OK: both branches supply an index, not a condition.
+index = haystack.find(needle) if needle else haystack.rfind(needle)
+
 # OK: the returned index is compared explicitly.
 if haystack.find(needle) == 0:
     pass
