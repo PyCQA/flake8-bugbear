@@ -872,6 +872,8 @@ UNRELEASED
 * B031: allow reusing a group after it is rebound to a new ``list``, ``tuple``,
   ``set``, ``frozenset`` or ``sorted`` container built from it, and when a nested
   loop rebinds the group's name as its loop variable.
+* B018: don't report a call such as ``len(x)`` when the module binds that name
+  itself, as in ``def len(...)`` or ``from mylib import sorted``.
 
 26.12.14
 ~~~~~~~~
