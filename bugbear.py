@@ -4214,12 +4214,15 @@ class B909Checker(ast.NodeVisitor):
             self._add_mutation(node)
         self.generic_visit(node)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    def visit_FunctionDef(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
         # Defining a function does not execute its body.
         for expression in _definition_expressions(node):
             self.visit(expression)
 
     visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
 
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
@@ -4234,6 +4237,9 @@ class B909Checker(ast.NodeVisitor):
                 self._add_mutation(node)
 
         self.generic_visit(node)
+        if isinstance(node.func, ast.Lambda):
+            # Check the body of a directly invoked lambda.
+            self.visit(node.func.body)
 
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound

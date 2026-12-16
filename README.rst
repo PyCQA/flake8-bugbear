@@ -844,6 +844,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was
