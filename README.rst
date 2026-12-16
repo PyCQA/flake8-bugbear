@@ -844,9 +844,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
-* B014, B047: respect exception names rebound by a function parameter, local
-  import, assignment or class definition.
-
+* B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was
@@ -859,6 +857,16 @@ UNRELEASED
   ``bt = itertools.batched`` or ``w()`` after ``w = warnings.warn``.
 * B905, B911, B912: recognize ``strict`` given in an unpacked dict literal, as in
   ``zip(a, b, **{"strict": False})``.
+* B031, B911: don't flag ``groupby()`` or ``batched()`` imported from
+  ``itertools`` when a function's parameter or local variable rebinds that name.
+* B036: do not count re-raises in nested function or method bodies as re-raising
+  the exception handled by the enclosing ``except`` clause.
+* B048: catch boolean uses of ``find`` and ``rfind`` in match guards and in the
+  branches of a conditional expression whose result is tested.
+* B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
+  ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
+* B014, B047: respect exception names rebound by a function parameter, local
+  import, assignment or class definition.
 
 26.12.14
 ~~~~~~~~
