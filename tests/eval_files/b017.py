@@ -1,7 +1,4 @@
-"""
-Should emit:
-B017 - on lines 24, 26, 28, 31, 32, 73, 75, 77, 81, 83, 88.
-"""
+"""B017 checks for broad exception assertions without a filter or target."""
 
 import asyncio
 import unittest
@@ -65,6 +62,16 @@ class Foobar(unittest.TestCase):
             raise Exception("No predicate")
         with raises(BaseException, check=None):  # B017: 8
             raise Exception("No predicate")
+
+    def explicit_none_filters(self) -> None:
+        with pytest.raises(Exception, match=None):  # B017: 8
+            raise TypeError("Unrelated error")
+        with raises(BaseException, match=None, check=None):  # B017: 8
+            raise TypeError("Unrelated error")
+        with pytest.raises(Exception, match=None, check=lambda exc: bool(exc.args)):
+            raise ValueError("Filtered by predicate")
+        with raises(Exception, match="expected", check=None):
+            raise ValueError("expected")
 
     def non_context_manager_raises(self) -> None:
         self.assertRaises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)

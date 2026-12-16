@@ -2096,13 +2096,8 @@ class BugBearVisitor(ast.NodeVisitor):
                 and "pytest.raises" in self._b005_imports
             )
             if is_pytest_raises and not any(
-                kw.arg == "match"
-                or (
-                    kw.arg == "check"
-                    and not (
-                        isinstance(kw.value, ast.Constant) and kw.value.value is None
-                    )
-                )
+                kw.arg in {"match", "check"}
+                and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
                 for kw in item_context.keywords
             ):
                 self.add_error("B017", node)
@@ -5095,7 +5090,7 @@ error_codes = {
             "be considered evil. They can lead to your test passing even if the "
             "code being tested is never executed due to a typo. Assert for a more "
             "specific exception (builtin or custom), or use `assertRaisesRegex` "
-            "(if using `assertRaises`), or add the `match` keyword argument (if "
+            "(if using `assertRaises`), or add a `match` or `check` filter (if "
             "using `pytest.raises`), or use the context manager form with a target."
         )
     ),
