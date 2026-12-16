@@ -859,6 +859,8 @@ UNRELEASED
   ``zip(a, b, **{"strict": False})``.
 * B031, B911: don't flag ``groupby()`` or ``batched()`` imported from
   ``itertools`` when a function's parameter or local variable rebinds that name.
+* B036: do not count re-raises in nested function or method bodies as re-raising
+  the exception handled by the enclosing ``except`` clause.
 
 26.12.14
 ~~~~~~~~
