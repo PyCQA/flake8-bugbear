@@ -869,6 +869,9 @@ UNRELEASED
   import, assignment or class definition.
 * B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
   ``rotate`` on a deque during iteration.
+* B031: allow reusing a group after it is rebound to a new ``list``, ``tuple``,
+  ``set``, ``frozenset`` or ``sorted`` container built from it, and when a nested
+  loop rebinds the group's name as its loop variable.
 
 26.12.14
 ~~~~~~~~
