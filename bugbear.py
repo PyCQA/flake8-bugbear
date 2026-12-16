@@ -3924,17 +3924,24 @@ class BugBearVisitor(ast.NodeVisitor):
         # non-empty tuples are already reported by pyflakes (F631)
 
     def check_for_b046(self, node: ast.Call) -> None:
-        if not (
-            isinstance(node.func, ast.Attribute)
-            and node.func.attr == "fromkeys"
-            and ".".join(compose_call_path(node.func.value)) in B046_DICT_TYPES
+        if not isinstance(node.func, ast.Attribute) or node.func.attr != "fromkeys":
+            return
+
+        receiver = node.func.value
+        if isinstance(receiver, ast.Call):
+            receiver = receiver.func
+        if (
+            ".".join(compose_call_path(receiver)) not in B046_DICT_TYPES
+            and self._call_from_module(receiver, "collections", {"OrderedDict"}) is None
         ):
             return
 
         if len(node.args) == 2:
             value = node.args[1]
-        elif len(node.args) == 1:
-            # OrderedDict.fromkeys() also takes the value as a keyword argument
+        elif len(node.args) == 1 or (
+            not node.args and any(kw.arg == "iterable" for kw in node.keywords)
+        ):
+            # OrderedDict.fromkeys() accepts both iterable and value by keyword.
             kw_value = next(
                 (kw.value for kw in node.keywords if kw.arg == "value"), None
             )

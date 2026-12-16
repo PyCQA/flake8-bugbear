@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
+  ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was
