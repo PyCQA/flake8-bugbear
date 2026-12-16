@@ -552,3 +552,58 @@ for elem in some_list:
         break
     except ValueError:
         pass
+
+
+# Post-try break/return still clears mutations from try and finally bodies.
+for elem in some_list:
+    try:
+        some_list.remove(elem)
+    except ValueError:
+        pass
+    break
+
+for elem in some_list:
+    try:
+        some_list.remove(elem)
+    finally:
+        cleanup()
+    break
+
+
+def exit_after_try(items):
+    for elem in items:
+        try:
+            items.remove(elem)
+        except ValueError:
+            pass
+        return elem
+
+
+def exit_after_try_finally(items):
+    for elem in items:
+        try:
+            items.remove(elem)
+        finally:
+            cleanup()
+        return elem
+
+
+# Handler blocks stay isolated even after block restoration.
+for elem in some_list:
+    try:
+        if elem == 1:
+            pass
+        some_list.remove(elem)
+    except ValueError:
+        pass
+    break
+
+for elem in some_list:
+    try:
+        some_list.remove(elem)  # B909: 8
+    except ValueError:
+        pass
+    if cond:
+        some_list.append(elem)  # B909: 8
+    else:
+        some_list.clear()  # B909: 8
