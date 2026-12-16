@@ -1,5 +1,7 @@
 import collections
+import collections as col
 from collections import OrderedDict
+from collections import OrderedDict as OD
 
 keys = ("a", "b")
 
@@ -20,6 +22,12 @@ collections.OrderedDict.fromkeys(keys, [])  # B046: 39
 OrderedDict.fromkeys(keys, value=[])  # B046: 33
 dict.fromkeys(["a", "b"], [])  # B046: 26
 
+OrderedDict.fromkeys(iterable=keys, value=[])  # B046: 42
+collections.OrderedDict.fromkeys(value={}, iterable=keys)  # B046: 39
+col.OrderedDict.fromkeys(keys, [])  # B046: 31
+OD.fromkeys(keys, value=set())  # B046: 24
+OD().fromkeys(iterable=keys, value=[])  # B046: 35
+
 # good
 dict.fromkeys(keys)
 dict.fromkeys(keys, None)
@@ -33,3 +41,10 @@ dict.fromkeys(keys, make_default())
 OrderedDict.fromkeys(keys, value=None)
 {key: [] for key in keys}
 other.fromkeys(keys, [])
+OD.fromkeys(iterable=keys, value=())
+col.OrderedDict.fromkeys(iterable=keys)
+other.OrderedDict.fromkeys(keys, [])
+
+
+def make_mapping(OD):
+    return OD.fromkeys(keys, [])

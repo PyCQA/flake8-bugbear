@@ -101,6 +101,64 @@ except Exception as e:  # safe
     e.add_note("")
     ann_assign_target: Exception = e
 
+# AugAssign
+errors = []
+try:
+    ...
+except Exception as e:  # safe
+    e.add_note("")
+    errors += [e]
+
+
+# returned or yielded
+def return_exception():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        return e
+
+
+def return_exception_in_tuple():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        return None, e
+
+
+def yield_exception():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        yield e
+
+
+def yield_from_exception():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        yield from (e,)
+
+
+# returning something else doesn't use it
+def return_nothing():
+    try:
+        ...
+    except Exception as e:  # error # B040: 4
+        e.add_note("")
+        return
+
+
+def return_other():
+    try:
+        ...
+    except Exception as e:  # error # B040: 4
+        e.add_note("")
+        return ValueError()
+
 # special case: e is only used in the `add_note` call itself
 try:
     ...
@@ -182,3 +240,99 @@ try:
 except Exception as e:
     e3 = e
     e3.add_note("")  # should error
+
+
+# the exception being handled is reported without being passed in
+import logging
+import sys
+import traceback
+from traceback import print_exc
+
+logger = logging.getLogger(__name__)
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    logger.exception("failed")
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    logging.exception("failed")
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    logger.error("failed", exc_info=True)
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    traceback.print_exc()
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    print_exc()
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    msg = traceback.format_exc()
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    sys.excepthook(*sys.exc_info())
+
+# exc_info=False doesn't log the exception
+try:
+    ...
+except Exception as e:  # B040: 0
+    e.add_note("...")
+    logger.error("failed", exc_info=False)
+
+# exc_info=False on logger.exception() turns the traceback off
+try:
+    ...
+except Exception as e:  # B040: 0
+    e.add_note("...")
+    logger.exception("failed", exc_info=False)
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    logger.exception(msg="failed")
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    logger.exception(**kwargs)
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    sys.exception()
+
+# Future.exception() / Task.exception() return a different exception
+try:
+    ...
+except Exception as e:  # B040: 0
+    e.add_note("...")
+    fut.exception()
+
+try:
+    ...
+except Exception as e:  # B040: 0
+    e.add_note("...")
+    task.exception()
