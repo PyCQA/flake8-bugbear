@@ -550,6 +550,14 @@ class ExceptBaseExceptionVisitor(ast.NodeVisitor):
             return  # entered a nested except - stop searching
         super().generic_visit(node)
 
+    def visit_FunctionDef(  # noqa: B906
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> None:
+        # Defining a function does not execute the re-raises in its body.
+        pass
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
 
 @define
 class B040CaughtException:
@@ -2022,6 +2030,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 name
                 for name in names
                 if not self._bare_name_is_from("builtins", name, module_level=True)
+                or self._is_locally_shadowed("builtins", name, name)
             )
             maybe_error = _check_redundant_excepthandlers(
                 names, node, self.in_trystar, shadowed
@@ -2798,7 +2807,8 @@ class BugBearVisitor(ast.NodeVisitor):
         We emit a warning when the generator returned by `groupby()` is used
         more than once inside a loop body or when it's used in a nested loop.
         A bare ``groupby()`` counts only when that name is itertools or unbound,
-        as does ``gb()`` after ``from itertools import groupby as gb``.
+        as does ``gb()`` after ``from itertools import groupby as gb``, unless
+        an enclosing function or class rebinds it.
         """
         # for <loop_node.target> in <loop_node.iter>: ...
         if isinstance(loop_node.iter, ast.Call):
@@ -2807,6 +2817,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 isinstance(node.func, ast.Name)
                 and self._imported_name("itertools", node.func.id) == "groupby"
                 and self._bare_name_is_from("itertools", "groupby", local=node.func.id)
+                and not self._is_locally_shadowed("itertools", "groupby", node.func.id)
             ) or (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "groupby"
@@ -2863,7 +2874,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 return True
             elif isinstance(parent, ast.NamedExpr):
                 child = parent
-            elif isinstance(parent, (ast.If, ast.IfExp, ast.While, ast.Assert)):
+            elif isinstance(parent, ast.IfExp):
+                # Its condition is always tested. The selected branch supplies
+                # a value whose use depends on the enclosing expression.
+                if parent.test is child:
+                    return True
+                child = parent
+            elif isinstance(parent, ast.match_case):
+                return parent.guard is child
+            elif isinstance(parent, (ast.If, ast.While, ast.Assert)):
                 return parent.test is child
             elif isinstance(parent, ast.comprehension):
                 return child in parent.ifs
@@ -3305,8 +3324,9 @@ class BugBearVisitor(ast.NodeVisitor):
                     continue
                 # The module's own class or import of the same name, as in
                 # `from mylib import TimeoutError`, is not the builtin.
-                if handler.type is not None and not self._bare_name_is_from(
-                    "builtins", name, module_level=True
+                if handler.type is not None and (
+                    not self._bare_name_is_from("builtins", name, module_level=True)
+                    or self._is_locally_shadowed("builtins", name, name)
                 ):
                     continue
                 for caught_name, caught_exc in caught:
@@ -3924,17 +3944,24 @@ class BugBearVisitor(ast.NodeVisitor):
         # non-empty tuples are already reported by pyflakes (F631)
 
     def check_for_b046(self, node: ast.Call) -> None:
-        if not (
-            isinstance(node.func, ast.Attribute)
-            and node.func.attr == "fromkeys"
-            and ".".join(compose_call_path(node.func.value)) in B046_DICT_TYPES
+        if not isinstance(node.func, ast.Attribute) or node.func.attr != "fromkeys":
+            return
+
+        receiver = node.func.value
+        if isinstance(receiver, ast.Call):
+            receiver = receiver.func
+        if (
+            ".".join(compose_call_path(receiver)) not in B046_DICT_TYPES
+            and self._call_from_module(receiver, "collections", {"OrderedDict"}) is None
         ):
             return
 
         if len(node.args) == 2:
             value = node.args[1]
-        elif len(node.args) == 1:
-            # OrderedDict.fromkeys() also takes the value as a keyword argument
+        elif len(node.args) == 1 or (
+            not node.args and any(kw.arg == "iterable" for kw in node.keywords)
+        ):
+            # OrderedDict.fromkeys() accepts both iterable and value by keyword.
             kw_value = next(
                 (kw.value for kw in node.keywords if kw.arg == "value"), None
             )
@@ -4040,6 +4067,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 isinstance(node.func, ast.Name)
                 and self._imported_name("itertools", node.func.id) == "batched"
                 and self._bare_name_is_from("itertools", "batched", local=node.func.id)
+                and not self._is_locally_shadowed("itertools", "batched", node.func.id)
             )
             or (
                 isinstance(node.func, ast.Attribute)
@@ -4219,12 +4247,15 @@ class B909Checker(ast.NodeVisitor):
             self._add_mutation(node)
         self.generic_visit(node)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    def visit_FunctionDef(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
         # Defining a function does not execute its body.
         for expression in _definition_expressions(node):
             self.visit(expression)
 
     visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
 
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Attribute):
@@ -4239,6 +4270,9 @@ class B909Checker(ast.NodeVisitor):
                 self._add_mutation(node)
 
         self.generic_visit(node)
+        if isinstance(node.func, ast.Lambda):
+            # Check the body of a directly invoked lambda.
+            self.visit(node.func.body)
 
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound
