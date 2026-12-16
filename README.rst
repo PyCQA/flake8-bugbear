@@ -847,8 +847,6 @@ UNRELEASED
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
-* B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
-  ``rotate`` on a deque during iteration.
 * B950: report a long last line that doesn't end with a newline, which was
   measured one character short.
 * B042: don't take ``builtins.object`` or a known non-exception stdlib base such
@@ -869,6 +867,8 @@ UNRELEASED
   ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
 * B014, B047: respect exception names rebound by a function parameter, local
   import, assignment or class definition.
+* B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
+  ``rotate`` on a deque during iteration.
 
 26.12.14
 ~~~~~~~~
