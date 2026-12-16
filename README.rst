@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B048: catch boolean uses of ``find`` and ``rfind`` in match guards and in the
+  branches of a conditional expression whose result is tested.
+
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was
