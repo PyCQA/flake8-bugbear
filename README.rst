@@ -865,6 +865,8 @@ UNRELEASED
   branches of a conditional expression whose result is tested.
 * B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
   ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
+* B014, B047: respect exception names rebound by a function parameter, local
+  import, assignment or class definition.
 
 26.12.14
 ~~~~~~~~
