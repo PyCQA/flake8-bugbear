@@ -863,6 +863,8 @@ UNRELEASED
   the exception handled by the enclosing ``except`` clause.
 * B048: catch boolean uses of ``find`` and ``rfind`` in match guards and in the
   branches of a conditional expression whose result is tested.
+* B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
+  ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
 
 26.12.14
 ~~~~~~~~
