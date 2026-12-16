@@ -201,6 +201,29 @@ To silence an exception, do it explicitly in the ``except`` block. To properly u
 a ``break``, ``continue`` or ``return`` refactor your code so these statements are not
 in the ``finally`` block.
 
+.. The Avoid example intentionally triggers SyntaxWarning on Python 3.14+.
+
+.. rstcheck: ignore-next-code-block
+.. code-block:: python
+
+    # Avoid: return in finally overrides the result and suppresses errors.
+    def parse_count(text):
+        try:
+            return int(text)
+        finally:
+            return 0
+
+.. code-block:: python
+
+    # Prefer: handle the intended error explicitly.
+    def parse_count(text):
+        try:
+            return int(text)
+        except ValueError:
+            return 0
+
+More examples: `B012 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b012.py>`_.
+
 .. _B013:
 
 **B013**: A length-one tuple literal is redundant.  Write ``except SomeError:``
@@ -255,7 +278,7 @@ an Exception?
 be considered evil. They can lead to your test passing even if the
 code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
-(if using ``assertRaises``), or add the ``match`` keyword argument (if
+(if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
 (e.g. ``with self.assertRaises(Exception) as ex:``).
 
@@ -321,6 +344,20 @@ More examples: `B019 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 **B020**: Loop control variable overrides iterable it iterates
 
+.. code-block:: python
+
+    # Avoid: the loop overwrites the list with its final item.
+    items = [1, 2, 3]
+    for items in items:
+        print(items)
+
+    # Prefer: use a separate name for each item.
+    items = [1, 2, 3]
+    for item in items:
+        print(item)
+
+More examples: `B020 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b020.py>`_.
+
 .. _B021:
 
 **B021**: f-string used as docstring. This will be interpreted by python
@@ -330,8 +367,8 @@ as a joined string rather than a docstring.
 
 **B022**: No arguments passed to `contextlib.suppress`.
 No exceptions will be suppressed and therefore this context manager is redundant.
-N.B. this rule currently does not flag `suppress` calls to avoid potential false
-positives due to similarly named user-defined functions.
+Bare `suppress` calls are only flagged when imported from `contextlib` (and not
+shadowed), avoiding false positives on similarly named user-defined functions.
 
 .. _B023:
 
@@ -668,6 +705,24 @@ is usually a missing comma. To concatenate on purpose, join the strings with ``+
 or wrap them in parentheses: ``["a", ("b" "c")]``. Strings that continue on the next
 line, and concatenations that are not inside brackets, are not reported.
 
+.. _B915:
+
+**B915**: Repetition of a list or tuple literal containing a mutable element, as in
+``[[0] * columns] * rows``. Each repeated element refers to the same object,
+so changing one row changes the others. Use a comprehension such as
+``[[0] * columns for _ in range(rows)]`` to create independent rows.
+This optional check recognizes literal containers and comprehensions as elements,
+including mutable elements inside tuples. It does not infer the types of names or calls.
+Repetition by a literal integer of one or less is not reported.
+
+.. _B916:
+
+**B916**: A module-level name conventionally used for a constant, such as
+``COLORS``, is assigned a mutable list, set, or dictionary. This optional check
+recognizes literals and comprehensions, not calls, aliases, or unpacking.
+Use a tuple, frozenset, or read-only mapping where appropriate, or rename a
+deliberately mutable value. Read-only mappings do not freeze their contents.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -789,12 +844,111 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
+* B023, B035: recognize names bound by list and starred unpacking in
+  comprehension targets.
+* B950: report a long last line that doesn't end with a newline, which was
+  measured one character short.
+* B042: don't take ``builtins.object`` or a known non-exception stdlib base such
+  as ``abc.ABC``, ``typing.Protocol``, ``enum.Enum`` or
+  ``contextlib.AbstractContextManager`` for an exception base class.
+* B022, B028, B031, B034, B905, B910, B911: recognize names assigned from a
+  module under another name at module level, e.g. ``bt()`` after
+  ``bt = itertools.batched`` or ``w()`` after ``w = warnings.warn``.
+* B905, B911, B912: recognize ``strict`` given in an unpacked dict literal, as in
+  ``zip(a, b, **{"strict": False})``.
+* B031, B911: don't flag ``groupby()`` or ``batched()`` imported from
+  ``itertools`` when a function's parameter or local variable rebinds that name.
+* B036: do not count re-raises in nested function or method bodies as re-raising
+  the exception handled by the enclosing ``except`` clause.
+* B048: catch boolean uses of ``find`` and ``rfind`` in match guards and in the
+  branches of a conditional expression whose result is tested.
+* B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
+  ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
+* B014, B047: respect exception names rebound by a function parameter, local
+  import, assignment or class definition.
+* B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
+  ``rotate`` on a deque during iteration.
+
+26.12.14
+~~~~~~~~
+
+* B025: don't report duplicates for exception expressions that aren't static
+  names, such as ``except get_exc(1).Error``.
+* B910: skip ``defaultdict(int)`` when the module binds ``int`` to a different
+  factory.
+* B909: detect mutations in direct deletion targets, such as
+  ``del cache[items.pop()]`` inside a loop over ``items``.
+* B909: do not report mutations inside nested function bodies merely because
+  the function is defined in the loop.
+* B042: recognize module-qualified exception base classes.
+* B045: point to the reused loop variable in an unpacking target and report it
+  only once per loop.
+* B913: report an unused ``_`` in a ``zip()`` loop when a nested function or
+  lambda reads its own ``_`` parameter.
+* B020: don't report names that a set comprehension binds in its own scope,
+  as was already the case for list, dict and generator comprehensions.
+* B023: don't flag a name that a function nested inside the loop's function binds as
+  one of its own parameters, as in ``return lambda x: x``.
+* B915: detect shared rows built by list concatenation, as in
+  ``[[0] * columns + [None]] * rows``.
+* B017: don't report ``pytest.raises(Exception, check=...)``, which filters the
+  exception like ``match=`` does.
+* B041: detect duplicate dict entries whose keys or values are signed numbers,
+  such as ``{-1: x, -1: x}``.
+
+26.12.12
+~~~~~~~~
+
+* B012: report a ``break`` or ``continue`` in the ``else`` suite of a loop inside
+  ``finally`` when it exits to a loop outside ``finally``.
+* B916: add an optional check for mutable values assigned to module constants.
+* B905: recognize ``itertools.repeat(object=value)`` as an infinite iterator.
+* B014, B047: don't take a name that the module binds itself for the builtin
+  exception, as in ``from mylib import TimeoutError`` or its own
+  ``class ConnectionError(Exception)``.
+* B909: allow mutating the loop iterable on a path that immediately returns.
+* B030: don't flag except handlers that are only known at runtime: subscripts
+  (``except ERRORS[key]:``), conditional expressions
+  (``except A if cond else ():``), assignment expressions and ``await``.
+* B027: don't flag the ``@x.setter``, ``@x.getter`` or ``@x.deleter`` of an abstract
+  property, which don't need their own ``@abstractmethod``.
+* B036: don't flag ``except BaseException:`` after an earlier handler of the same
+  ``try`` re-raises ``SystemExit`` and ``KeyboardInterrupt``, as asyncio does.
+* B042: don't flag an exception class that defines ``__reduce__`` or ``__reduce_ex__``
+  and passes a message to ``super().__init__()``, like ``asyncio.IncompleteReadError``.
+* B023: don't flag a nested function that uses a parameter or local variable of
+  the function it is defined in, e.g. ``(lambda x: lambda: x)(x)`` or a
+  ``def make(x):`` factory that returns an inner function using ``x``.
+* B040: don't flag an exception with an added note that is returned, yielded or
+  added with an augmented assignment such as ``errors += [e]``.
+
+26.12.10
+~~~~~~~~
+
+* B022, B028, B034: recognize module aliases and names imported from
+  ``contextlib``, ``warnings`` and ``re`` (including ``from ... import ... as ...``),
+  unless shadowed (#357).
+* B905: a parameter or local variable named like an ``itertools`` import
+  (``count``, ``cycle``, ``repeat``) is no longer taken for the infinite
+  iterator.
+* B915: Add an optional check for repeated mutable elements in lists and tuples.
+* B903: only suggest a data class when the initializer assigns directly to the instance.
+* B909: detect augmented assignments to subscripts and slices of the loop iterable.
+* B016: report byte literals and ellipsis in raise statements.
+* README: add Avoid/Prefer code examples for B012, B014, B019, B020, B036 and B040.
 * B909: detect subscript assignments and deletions in unpacked targets.
 * B033: detect duplicate signed numeric literals in sets.
 * B910: also report ``collections.defaultdict(int)``, including when
-  ``collections`` is imported under another name.
+  ``collections`` is imported under another name, or ``defaultdict`` is
+  imported from it under another name.
 * B031, B905, B911: recognize names imported from ``itertools`` under another
   name, e.g. ``bt()`` after ``from itertools import batched as bt``.
+* B031, B905, B910, B911, B912, B913: don't treat ``zip``, ``defaultdict`` and
+  the other checked names as the originals once a module-level unpacking
+  (``zip, map = ...``), ``for`` loop or ``with ... as`` rebinds them.
+* B909: don't report mutations through the loop iterable's name after it is
+  bound to a new container, e.g. ``items = []`` inside ``for item in items:``.
 
 26.11.22
 ~~~~~~~~

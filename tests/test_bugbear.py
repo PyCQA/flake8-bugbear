@@ -68,10 +68,78 @@ def test_eval(
         errors = [
             e
             for e in bbc.run()
-            if (test.startswith(e[2][:4]) or e[2][:4] not in ("B914", "B950"))
+            if (
+                test.startswith(e[2][:4])
+                or e[2][:4] not in ("B914", "B915", "B916", "B950")
+            )
         ]
     errors.sort()
     assert errors == tuple_expected
+
+
+@pytest.mark.parametrize(
+    "selection, expected_count",
+    [([], 0), (["--select=B916"], 1), (["--extend-select=B916"], 1)],
+)
+def test_b916_selection(tmp_path, selection, expected_count):
+    path = tmp_path / "constant.py"
+    path.write_text("CONSTANT = []\n")
+    result = subprocess.run(
+        ["flake8", "--isolated", *selection, str(path)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    assert not result.stderr
+    assert result.stdout.count("B916") == expected_count
+    assert result.returncode == (1 if expected_count else 0)
+
+
+@pytest.mark.parametrize(
+    "selection, expected_count",
+    [([], 0), (["--select=B915"], 1), (["--extend-select=B915"], 1)],
+)
+def test_b915_selection(tmp_path, selection, expected_count):
+    path = tmp_path / "repeated.py"
+    path.write_text("grid = [[0] * 3] * 3\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "flake8", "--isolated", *selection, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == bool(expected_count), result.stderr
+    assert result.stdout.count("B915") == expected_count
+
+
+@pytest.mark.parametrize("code", ["B014", "B047"])
+@pytest.mark.parametrize(
+    "parameters, binding, expected",
+    [
+        ("", "from mylib import TimeoutError", 0),
+        ("", "class TimeoutError(Exception):\n    pass", 0),
+        ("", "TimeoutError = custom_error", 0),
+        ("TimeoutError", "", 0),
+        ("", "def other(TimeoutError):\n    pass", 1),
+        ("", "TimeoutError = custom_error\nfrom builtins import TimeoutError", 1),
+        ("", "class Other:\n    def TimeoutError(self):\n        pass", 1),
+    ],
+)
+def test_exception_checks_respect_local_bindings(code, parameters, binding, expected):
+    handler = (
+        "except (OSError, TimeoutError):\n    pass"
+        if code == "B014"
+        else "except OSError:\n    pass\nexcept TimeoutError:\n    pass"
+    )
+    body = f"{binding}\ntry:\n    pass\n{handler}"
+    source = f"def f({parameters}):\n" + "\n".join(
+        f"    {line}" for line in body.splitlines()
+    )
+    checker = BugBearChecker(tree=ast.parse(source), lines=source.splitlines(True))
+    assert (
+        len([error for error in checker.run() if error[2].startswith(code)]) == expected
+    )
 
 
 def _parse_eval_file(test: str, content: str) -> tuple[list[error], Namespace | None]:
@@ -284,6 +352,19 @@ class BugbearTestCase(unittest.TestCase):
             ),
         )
 
+    def test_b950_last_line_without_newline(self):
+        # the last line is measured the same whether or not it ends with a newline
+        long_line = "x = " + "1" * 83  # 87 characters, just over the 86.9 limit
+        mock_options = Namespace(select=["B950"])
+        B950 = error_codes["B950"]
+        for ending in ("\n", ""):
+            with tempfile.TemporaryDirectory() as dirname:
+                path = Path(dirname) / "t.py"
+                path.write_text("y = 1\n" + long_line + ending)
+                bbc = BugBearChecker(filename=str(path), options=mock_options)
+                errors = list(bbc.run())
+            self.assertEqual(errors, self.errors(B950(2, 87, vars=(87, 79))))
+
     def test_b914_select(self):
         filename = EVAL_FILES_DIR / "b914.py"
 
@@ -332,13 +413,20 @@ class BugbearTestCase(unittest.TestCase):
             path = Path(dirname) / "t.py"
             path.write_text(source)
             result = subprocess.run(
-                [sys.executable, "-m", "flake8", "--select=B914", str(path)],
+                [
+                    sys.executable,
+                    "-m",
+                    "flake8",
+                    "--select=B914",
+                    "--format=%(row)d:%(col)d",
+                    str(path),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
             )
         self.assertEqual(
-            [line.split(":")[1:3] for line in result.stdout.splitlines()],
+            [line.split(":") for line in result.stdout.splitlines()],
             [["9", "5"]],
         )
 

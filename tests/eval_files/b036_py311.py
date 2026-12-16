@@ -57,3 +57,17 @@ try:
     pass
 except* BaseException: # B036: 0
     raise a.b from None  # bad (regression test for #449)
+
+try:
+    pass
+except* (SystemExit, KeyboardInterrupt):
+    raise
+except* BaseException:  # ok - the exit exceptions are re-raised first
+    pass
+
+try:
+    pass
+except* SystemExit:
+    raise
+except* BaseException:  # bad - KeyboardInterrupt isn't re-raised # B036: 0
+    pass

@@ -8,7 +8,7 @@ We use GitHub. To get started I'd suggest visiting https://guides.github.com/
 
 ### Pre Install
 
-Please make sure you system has the following:
+Please make sure your system has the following:
 
 - Python 3.11.0 or greater
 - git cli client
@@ -17,7 +17,7 @@ Also ensure you can authenticate with GitHub via SSH Keys or HTTPS.
 
 ### Checkout `flake8-bugbear`
 
-Lets now cd to where we want the code and clone the repo:
+Let's now cd to where we want the code and clone the repo:
 
 Remember to fork the repo for your PR via the UI or other means (cli).
 
@@ -28,7 +28,7 @@ Remember to fork the repo for your PR via the UI or other means (cli).
 
 One way to develop and install all the dependencies is to use a venv.
 
-- Lets create one and upgrade `pip`
+- Let's create one and upgrade `pip`
 
 ```console
 python3 -m venv /path/to/venv
@@ -56,7 +56,7 @@ except* (ValueError,):  # B013: 0, "ValueError", "*"
 ```
 The error code should be in the `error_codes` dict, and the other values are `eval`'d as if in a `tuple` and should be valid python objects. (I.e. remember to quote strings)
 
-You can also specify options to be passed to `BugBearChecker` with an `# OPTIONS` comments
+You can also specify options to be passed to `BugBearChecker` with a `# OPTIONS` comment
 ```python
 # OPTIONS: extend_immutable_calls=["fastapi.Depends", "fastapi.Query"]
 # OPTIONS: classmethod_decorators=["mylibrary.makeclassmethod", "validator"], select=["B902"]

@@ -1,5 +1,8 @@
+import abc
 import builtins
 import configparser
+import contextlib
+import enum
 import typing
 from typing import overload
 
@@ -131,6 +134,48 @@ class HasStrReduceEx(Exception):
     def __reduce_ex__(self, protocol): ...
     def __str__(self): ...
     def __init__(self, x): ...
+
+### A __reduce__ handles pickle and copy, and a message passed to super().__init__()
+### is enough for the default __str__, as in asyncio.IncompleteReadError
+class ReduceWithMessageError(EOFError):
+    def __init__(self, partial, expected):
+        super().__init__(f"{len(partial)} bytes read, {expected} expected")
+        self.partial = partial
+        self.expected = expected
+
+    def __reduce__(self):
+        return type(self), (self.partial, self.expected)
+
+class ReduceExWithMessageError(Exception):
+    def __reduce_ex__(self, protocol):
+        return type(self), (self.args[0], self.consumed)
+    def __init__(self, message, consumed):
+        super().__init__(message)
+        self.consumed = consumed
+
+class ReduceWithExplicitBaseError(Exception):
+    def __init__(self, message, consumed):
+        Exception.__init__(self, message)
+        self.consumed = consumed
+    def __reduce__(self):
+        return type(self), (self.args[0], self.consumed)
+
+# without a message the default __str__ is still empty
+class ReduceNoMessageError(Exception):
+    def __init__(self, message, consumed):  # B042: 4
+        super().__init__()
+    def __reduce__(self): ...
+
+class ReduceExplicitBaseNoMessageError(Exception):
+    def __init__(self, message, consumed):  # B042: 4
+        Exception.__init__(self)
+    def __reduce__(self): ...
+
+# __getstate__ doesn't replace BaseException.__reduce__, which calls cls(*self.args)
+class GetstateWithMessageError(Exception):
+    def __init__(self, message, consumed):  # B042: 4
+        super().__init__(message)
+    def __getstate__(self): ...
 
 ### Calling a base class's __init__ explicitly is checked like super().__init__()
 class MyError_explicit_base_good(Exception):
@@ -293,3 +338,53 @@ class MyError_explicit_not_a_base(Exception):
 class MyError_explicit_other_instance(Exception):
     def __init__(self, foo):  # B042: 4
         Exception.__init__(Exception(), foo)
+
+
+# Qualified exception bases should be treated like bare exception names.
+class RemoteFailure(errors.RemoteError):
+    def __init__(self, message): ...  # B042: 4
+
+class BadArgument(builtins.TypeError):
+    def __init__(self, message): ...  # B042: 4
+
+class QualifiedGenericFailure(errors.RemoteError[int]):
+    def __init__(self, message): ...  # B042: 4
+
+class ForwardingFailure(errors.RemoteError):
+    def __init__(self, message):
+        errors.RemoteError.__init__(self, message)
+
+class UnrelatedInterrupt(other.KeyboardInterrupt):
+    def __init__(self, message): ...
+
+
+# Known non-exception bases should not trigger B042 even without type parameters
+class QualifiedObjectException(builtins.object):
+    def __init__(self, x): ...
+
+class FailOnUnparameterizedException(typing.ContextManager):
+    def __init__(self, x): ...
+
+class FailOnAbstractContextError(contextlib.AbstractContextManager):
+    def __init__(self, x): ...
+
+class ErrorProtocol(typing.Protocol):
+    def __init__(self, x): ...
+
+class StatusError(enum.Enum):
+    def __init__(self, x): ...
+
+class AbstractError(abc.ABC):
+    def __init__(self, x):
+        self.x = x
+
+    @abc.abstractmethod
+    def handle(self): ...
+
+
+class RealAbstractError(abc.ABC, Exception):
+    def __init__(self, x):  # B042: 4
+        self.x = x
+
+    @abc.abstractmethod
+    def handle(self): ...

@@ -22,3 +22,6 @@ itertools.batched(iterable=range(3), n=2, strict=True)
 itertools.batched(range(3), 2, strict=False)
 itertools.batched(range(3), n=2, strict=False)
 itertools.batched(iterable=range(3), n=2, strict=False)
+
+itertools.batched(range(3), **{"n": 2, "strict": True})
+batched(range(3), **{"n": 2})  # B911: 0

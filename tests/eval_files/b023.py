@@ -297,3 +297,108 @@ for _ in range(10):
 for _ in range(10):
     bar = []
     (lambda: (lambda: bar))()  # B023: 22, "bar"
+
+
+# a nested function sees the enclosing function's parameter or local, not the loop's
+for name in ["a", "b"]:
+    original = getattr(object, name)
+
+    def make_patched(original):
+        def patched(*args):
+            return original(*args)
+
+        return patched
+
+    def make_logged(label):
+        prefix = label.upper()
+
+        def logged():
+            print(prefix)
+
+        return logged
+
+    def make_lambda(original):
+        return [lambda: original]
+
+    setattr(object, name, make_patched(original))
+
+hashers = {name: (lambda name: lambda data: name + data)(name) for name in ["a", "b"]}
+
+
+# still an error: the enclosing function doesn't bind the loop variable
+for name in ["a", "b"]:
+    original = getattr(object, name)
+
+    def make_wrapper(func):
+        def wrapper(*args):
+            return func(original, *args)  # B023: 24, "original"
+
+        return wrapper
+
+
+# still an error: a local of a sibling function doesn't bind the loop variable
+for x in range(3):
+
+    def outer():
+        def helper():
+            x = 1
+            return x
+
+        def inner():
+            return x  # B023: 19, "x"
+
+        return inner
+
+
+# still an error: a comprehension target doesn't bind it in the enclosing function
+for x in range(3):
+
+    def outer_comp():
+        squares = [x * x for x in range(2)]
+
+        def inner():
+            return x, squares  # B023: 19, "x"
+
+        return inner
+
+
+# a parameter of a function nested in the loop's function is not the loop variable
+for x in range(3):
+
+    def make_identity():
+        return lambda x: x
+
+    def make_inner():
+        def inner(x):
+            return x
+
+        return inner
+
+    def make_variadic():
+        return lambda *x, **kw: (x, kw)
+
+    def make_keyword_only():
+        return lambda a, *, x: (a, x)
+
+    def make_comprehension():
+        return [lambda x: x for _ in range(2)]
+
+
+# still an error: only the nested function's own body sees its parameters
+for x in range(3):
+
+    def make_default():
+        return lambda a=x: a  # B023: 24, "x"
+
+    def make_other():
+        return lambda y: x + y  # B023: 25, "x"
+
+    def make_outside():
+        inner = lambda x: x
+        return inner, x  # B023: 22, "x"
+
+
+def unpacked_comprehensions(rows):
+    [lambda: k for [k, v] in rows]  # B023: 13, "k"
+    [lambda: rest for k, *rest in rows]  # B023: 13, "rest"
+    [lambda k=k: k for [k, v] in rows]

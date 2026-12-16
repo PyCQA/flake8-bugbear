@@ -85,6 +85,27 @@ for elem in a.some_list:
     del a.some_list[2] # B909: 4
 
 
+# Augmented subscript assignments can resize the iterable, too.
+for elem in some_list:
+    some_list[1:2] += [elem, elem]  # B909: 4
+    some_list[1:2] *= 2  # B909: 4
+    some_list[0] += elem  # B909: 4
+    some_other_list[1:2] += [elem]
+
+for key in mydicts:
+    mydicts[key] |= {"foo": 1}
+
+for key, value in mydicts.items():
+    mydicts[key] += value
+
+for elem in a.some_list:
+    a.some_list[1:2] += [elem]  # B909: 4
+
+for elem in some_list:
+    some_list[1:2] += [elem]
+    break
+
+
 # Augassign
 
 foo = [1, 2, 3]
@@ -308,9 +329,16 @@ for key in registry:
     del (registry, other)
     del [holder.registry, extra]
 
-# Calls inside unpacked deletion targets are still checked for mutations.
+# Calls in deletion targets can mutate the iterable while computing the target.
 for key in registry:
+    del other[registry.pop(key)] # B909: 14
+    del registry.pop(key).field # B909: 8
     del (other[registry.pop(key)], extra) # B909: 15
+    del other[registry[key]]
+
+for key in registry:
+    del other[registry.pop(key)]
+    break
 
 for _key in registry:
     registry["new"], other = 1, 2
@@ -363,3 +391,66 @@ for _key in registry:
     registry["a"] = registry["b"] = 1  # B909: 4
     del (registry["a"], registry["b"])  # B909: 4
     del registry["a"], registry["b"]  # B909: 4
+
+# After the name is bound to a new container, it no longer refers to the iterable.
+for elem in some_list:
+    some_list = []
+    some_list.append(elem)
+    some_list.extend([elem])
+
+for elem in some_list:
+    if elem == 2:
+        some_list.append(elem) # B909: 8
+    else:
+        some_list = [x for x in some_list if x != elem]
+        some_list.remove(elem)
+    some_list.append(elem) # B909: 4
+
+for elem in some_list:
+    with open("file") as f:
+        some_list = sorted(some_list)
+        for line in f:
+            some_list.append(line)
+    some_list.append(elem) # B909: 4
+
+for _key in registry:
+    registry: dict = {}
+    registry["new"] = 1
+
+for _ in holder.registry:
+    holder.registry = dict(holder.registry)
+    holder.registry.clear()
+
+# Rebinding to an expression that may be the iterable itself keeps the check.
+for elem in some_list:
+    some_list = some_list or []
+    some_list.append(elem) # B909: 4
+
+# Only expressions evaluated when a function is defined run in this loop.
+for elem in some_list:
+    def deferred():
+        some_list.append(1)
+
+    async def deferred_async():
+        some_list.clear()
+
+    @decorate(some_list.pop())  # B909: 14
+    def eager(
+        value=some_list.pop(),  # B008: 14 # B909: 14
+        *,
+        option=some_list.pop(),  # B008: 15 # B909: 15
+    ):
+        pass
+
+    async def eager_async(
+        value=some_list.pop(),  # B008: 14 # B909: 14
+    ):
+        pass
+
+    class Eager:
+        some_list.reverse()  # B909: 8
+
+        def deferred_method(self):
+            some_list.remove(1)
+
+    some_list.append(elem)  # B909: 4

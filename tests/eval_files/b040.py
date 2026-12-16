@@ -101,6 +101,64 @@ except Exception as e:  # safe
     e.add_note("")
     ann_assign_target: Exception = e
 
+# AugAssign
+errors = []
+try:
+    ...
+except Exception as e:  # safe
+    e.add_note("")
+    errors += [e]
+
+
+# returned or yielded
+def return_exception():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        return e
+
+
+def return_exception_in_tuple():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        return None, e
+
+
+def yield_exception():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        yield e
+
+
+def yield_from_exception():
+    try:
+        ...
+    except Exception as e:  # safe
+        e.add_note("")
+        yield from (e,)
+
+
+# returning something else doesn't use it
+def return_nothing():
+    try:
+        ...
+    except Exception as e:  # error # B040: 4
+        e.add_note("")
+        return
+
+
+def return_other():
+    try:
+        ...
+    except Exception as e:  # error # B040: 4
+        e.add_note("")
+        return ValueError()
+
 # special case: e is only used in the `add_note` call itself
 try:
     ...

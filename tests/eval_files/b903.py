@@ -65,3 +65,31 @@ class NoWarningsAttributeBase(module.Base):
     def __init__(self, foo, bar):
         self.foo = foo
         self.bar = bar
+
+
+class UpdatesOther:
+    def __init__(self, target, value):
+        self.target = target
+        target.value = value
+
+
+class UpdatesNestedAttribute:
+    def __init__(self, value):
+        self.child.value = value
+
+
+class PositionalOnlyReceiver: # B903: 0
+    def __init__(self, /, value):
+        self.value = value
+
+
+class UpdatesClassAttribute:
+    @classmethod
+    def __init__(cls, value):
+        cls.value = value
+
+
+class UpdatesStaticArgument:
+    @staticmethod
+    def __init__(target, value):
+        target.value = value

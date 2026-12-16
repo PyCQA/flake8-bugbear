@@ -22,3 +22,24 @@ f.a = 1
 test = {f.a: 1, f.a: 1}
 
 
+# Signed numeric literals fold to constants, including inside tuple keys.
+test = {
+    -1: "same",
+    -1: "same",  # B041: 4
+}
+test = {
+    (-1,): -2.5,
+    (-1,): -2.5,  # B041: 4
+}
+test = {
+    +1: -3j,
+    1.0: -3j,  # B041: 4
+}
+test = {
+    1: -2,
+    1: +2,
+}
+test = {
+    -1: same(),
+    -1: same(),
+}

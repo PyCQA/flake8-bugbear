@@ -79,3 +79,27 @@ class AstractClass(ABC):
 
     @abstractmethod
     def empty_1(self, foo: Union[str, int, list, float]): ...
+
+
+# the setter/getter/deleter of an abstract property doesn't need its own
+# `@abstractmethod`: the property stays abstract
+class AbstractPropertyAccessors(ABC):
+    @property
+    @abstractmethod
+    def value(self): ...
+
+    @value.setter
+    def value(self, new_value): ...
+
+    @value.deleter
+    def value(self):
+        pass
+
+    @property
+    def concrete(self):
+        return 1
+
+    @concrete.setter
+    def concrete(self, new_value): ...  # error # B027: 4, "concrete"
+
+    def unrelated(self): ...  # error # B027: 4, "unrelated"
