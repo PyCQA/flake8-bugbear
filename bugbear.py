@@ -2565,8 +2565,7 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 self.add_error("B026", starred)
 
-    @staticmethod
-    def _is_b031_group_materialization(node: ast.AST, group_name: str) -> bool:
+    def _is_b031_group_materialization(self, node: ast.AST, group_name: str) -> bool:
         if isinstance(node, ast.Assign):
             targets = node.targets
         elif isinstance(node, ast.AnnAssign):
@@ -2584,6 +2583,9 @@ class BugBearVisitor(ast.NodeVisitor):
             and isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
             and value.func.id in {"list", "tuple", "set", "frozenset", "sorted"}
+            # A parameter or module binding of that name need not build a container.
+            and self._bare_name_is_from("builtins", value.func.id, module_level=True)
+            and not self._is_locally_shadowed("builtins", value.func.id, value.func.id)
         )
 
     def _check_b031_group_usages(
@@ -2642,12 +2644,7 @@ class BugBearVisitor(ast.NodeVisitor):
             num_usages = self._check_b031_group_usage(
                 node.iter, group_name, num_usages, repeated
             )
-            if any(
-                isinstance(n, ast.Name)
-                and isinstance(n.ctx, ast.Store)
-                and n.id == group_name
-                for n in ast.walk(node.target)
-            ):
+            if any(n.id == group_name for n in _assignment_name_nodes(node.target)):
                 # The nested loop rebinds the name, so references in its body
                 # are to the new value, e.g. `for _, group in groupby(group)`.
                 # A nested groupby() loop is checked on its own. If the loop

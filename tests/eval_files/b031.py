@@ -289,3 +289,16 @@ for _, group in groupby(items):
         print(group)
     else:
         print(group)  # B031: 14, "group"
+
+# A comprehension inside a subscript target binds its own name, not the group
+for _, group in groupby(items):
+    for d[sum(1 for group in range(1))] in [0, 1]:
+        print(d, sum, range, group)  # B031: 29, "group"
+
+
+# A parameter named like the builtin need not build a new container
+def materialize_with(sorted, items):
+    for _, group in groupby(items):
+        group = sorted(group)
+        print(group)  # B031: 14, "group"
+        print(group)  # B031: 14, "group"
