@@ -4149,6 +4149,8 @@ class B909Checker(ast.NodeVisitor):
             list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call],
         ] = defaultdict(list)
         self._conditional_block = 0
+        # depth of active try bodies with except/except* handlers
+        self._in_try_body = 0
         # whether the name now refers to another object than the loop's iterable
         self._iterable_rebound = False
 
@@ -4285,6 +4287,35 @@ class B909Checker(ast.NodeVisitor):
         self._iterable_rebound = iterable_rebound
         self._conditional_block += 1
 
+    def visit_Try(self, node: ast.Try | ast.TryStar) -> None:
+        iterable_rebound = self._iterable_rebound
+        self._conditional_block += 1
+        if node.handlers:
+            self._in_try_body += 1
+        try:
+            self.visit(node.body)
+        finally:
+            if node.handlers:
+                self._in_try_body -= 1
+        self._iterable_rebound = iterable_rebound
+        for handler in node.handlers:
+            self._conditional_block += 1
+            if handler.type is not None:
+                self.visit(handler.type)
+            self.visit(handler.body)
+            self._iterable_rebound = iterable_rebound
+        if node.orelse:
+            self._conditional_block += 1
+            self.visit(node.orelse)
+            self._iterable_rebound = iterable_rebound
+        if node.finalbody:
+            self._conditional_block += 1
+            self.visit(node.finalbody)
+            self._iterable_rebound = iterable_rebound
+        self._conditional_block += 1
+
+    visit_TryStar = visit_Try
+
     def visit(self, node: ast.AST | list[ast.stmt]) -> ast.AST | list[ast.stmt] | None:
         """Like super-visit but supports iteration over lists."""
         if not isinstance(node, list):
@@ -4292,7 +4323,9 @@ class B909Checker(ast.NodeVisitor):
 
         for elem in node:
             self.visit(elem)
-            if isinstance(elem, (ast.Break, ast.Return)):
+            if isinstance(elem, (ast.Break, ast.Return)) or (
+                isinstance(elem, ast.Raise) and self._in_try_body == 0
+            ):
                 self.mutations[self._conditional_block].clear()
         return node
 
