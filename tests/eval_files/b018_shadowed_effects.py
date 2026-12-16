@@ -1,6 +1,6 @@
 """
 Should emit:
-B018 - on lines 22, 31, 39
+B018 - on lines 22, 31, 39, 46
 """
 
 # The module's own len() is not the builtin, so calling it as a statement may
@@ -37,3 +37,15 @@ def f(any=any): ...
 
 def g(items):
     any(items)  # B018: 4, "Call"
+
+
+# A local import of the builtin restores it despite the module's own len().
+def restored(items):
+    from builtins import len
+
+    len(items)  # B018: 4, "Call"
+
+
+# A parameter of this function is not the builtin.
+def own_parameter(items, min):
+    min(items)

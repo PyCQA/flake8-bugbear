@@ -2742,17 +2742,22 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return node.id in self._module_names[source]
 
-    def _is_locally_shadowed(self, source: str, name: str, local: str) -> bool:
-        """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``."""
+    def _is_locally_shadowed(
+        self, source: str, name: str, local: str, shadowed: bool = False
+    ) -> bool:
+        """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``.
+
+        ``shadowed`` is the state at module level, so a scope that imports it
+        back from ``<source>``, as in ``from builtins import len``, clears it.
+        """
         if len(self.contexts) <= 1:
-            return False
+            return shadowed
         module = self.contexts[0].node
         source_modules = (
             self._module_names.setdefault(source, _module_import_names(module, source))
             if isinstance(module, ast.Module)
             else set()
         )
-        shadowed = False
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
@@ -3180,8 +3185,14 @@ class BugBearVisitor(ast.NodeVisitor):
                 isinstance(node.value, ast.Call)
                 and isinstance(node.value.func, ast.Name)
                 and node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
-                and self._bare_name_is_from(
-                    "builtins", node.value.func.id, module_level=True
+                # The builtin unless the nearest scope binding it says otherwise.
+                and not self._is_locally_shadowed(
+                    "builtins",
+                    node.value.func.id,
+                    node.value.func.id,
+                    shadowed=not self._bare_name_is_from(
+                        "builtins", node.value.func.id, module_level=True
+                    ),
                 )
             )
             # a lambda that is neither assigned nor passed anywhere is never called
