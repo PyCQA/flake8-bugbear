@@ -867,6 +867,8 @@ UNRELEASED
   ``iterable=`` or when ``OrderedDict`` or ``collections`` is imported under an alias.
 * B014, B047: respect exception names rebound by a function parameter, local
   import, assignment or class definition.
+* B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
+  ``rotate`` on a deque during iteration.
 
 26.12.14
 ~~~~~~~~

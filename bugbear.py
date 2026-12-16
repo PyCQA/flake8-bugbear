@@ -4130,6 +4130,11 @@ class B909Checker(ast.NodeVisitor):
         "symmetric_difference_update",
         "add",
         "discard",
+        # https://docs.python.org/3/library/collections.html#collections.deque
+        "appendleft",
+        "extendleft",
+        "popleft",
+        "rotate",
     )
 
     def __init__(
