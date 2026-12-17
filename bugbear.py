@@ -1458,6 +1458,7 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b910(node)
         self.check_for_b911(node)
         self.check_for_b912(node)
+        self.check_for_b917(node)
         self.check_for_b048(node)
 
         # no need for copying, if used in nested calls it will be set to None
@@ -3442,6 +3443,25 @@ class BugBearVisitor(ast.NodeVisitor):
         if not _has_explicit_strict(node):
             self.add_error("B912", node)
 
+    def check_for_b917(self, node: ast.Call) -> None:
+        # `re.match` implicitly anchors the pattern at the start of the string,
+        # which often surprises people who meant `re.search`'s behaviour.
+        # Opinionated and off by default: select B917 to enable it.
+        if (
+            (
+                isinstance(node.func, ast.Name)
+                and self._imported_name("re", node.func.id) == "match"
+                and self._bare_name_is_from("re", "match", local=node.func.id)
+                and not self._is_locally_shadowed("re", "match", node.func.id)
+            )
+            or (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "match"
+                and self._is_module_name(node.func.value, "re")
+            )
+        ):
+            self.add_error("B917", node)
+
     def check_for_b913(self, node: ast.For) -> None:
         if not (
             isinstance(node.target, (ast.Tuple, ast.List))
@@ -5417,6 +5437,13 @@ error_codes = {
             "Consider `{}`, or use a non-constant name."
         )
     ),
+    "B917": Error(
+        message=(
+            "B917 `re.match` implicitly anchors the pattern at the start of the "
+            "string. Did you mean `re.search` (search anywhere) or `re.fullmatch` "
+            "(match the whole string)?"
+        )
+    ),
     "B950": Error(message="B950 line too long ({} > {} characters)"),
 }
 
@@ -5437,5 +5464,6 @@ disabled_by_default = [
     "B914",
     "B915",
     "B916",
+    "B917",
     "B950",
 ]

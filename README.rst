@@ -723,6 +723,15 @@ recognizes literals and comprehensions, not calls, aliases, or unpacking.
 Use a tuple, frozenset, or read-only mapping where appropriate, or rename a
 deliberately mutable value. Read-only mappings do not freeze their contents.
 
+.. _B917:
+
+**B917**: ``re.match`` anchors the pattern at the start of the string, so a
+pattern that matches later in the string silently finds nothing. This optional
+check takes that implicit anchor as a mistake and asks for ``re.search`` (find
+the pattern anywhere) or ``re.fullmatch`` (require it to cover the whole
+string) instead. Only the module-level ``re.match`` call is reported; the
+``match()`` method of a compiled pattern is left alone.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -849,6 +858,8 @@ UNRELEASED
   ``else`` clause.
 * B003: detect replacements of ``os.environ`` in chained assignments,
   unpacking targets and annotated assignments with a value.
+* B917: add an optional check for calls to ``re.match``, which implicitly
+  anchors the pattern at the start of the string (#132).
 
 26.12.17
 ~~~~~~~~
