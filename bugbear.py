@@ -4328,17 +4328,23 @@ class B909Checker(ast.NodeVisitor):
                 self._in_try_body -= 1
         post_body_block = self._conditional_block
         self._iterable_rebound = iterable_rebound
+        branch_blocks = []
         for handler in node.handlers:
             self._conditional_block = self._new_block()
             if handler.type is not None:
                 self.visit(handler.type)
             self.visit(handler.body)
+            branch_blocks.append(self._conditional_block)
             self._iterable_rebound = iterable_rebound
         if node.orelse:
             self._conditional_block = self._new_block()
             self.visit(node.orelse)
+            branch_blocks.append(self._conditional_block)
             self._iterable_rebound = iterable_rebound
         self._conditional_block = post_body_block
+        # Execution continues after the try from any branch that didn't exit.
+        for block in branch_blocks:
+            self.mutations[post_body_block].extend(self.mutations.pop(block, []))
         if node.finalbody:
             self.visit(node.finalbody)
             self._iterable_rebound = iterable_rebound

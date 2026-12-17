@@ -607,3 +607,31 @@ for elem in some_list:
         some_list.append(elem)  # B909: 8
     else:
         some_list.clear()  # B909: 8
+
+
+# Post-try break also clears mutations from non-exiting except and else branches.
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        some_list.remove(elem)
+    break
+
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        pass
+    else:
+        some_list.remove(elem)
+    break
+
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        some_list.remove(elem)  # B909: 8
+    else:
+        some_list.append(elem)  # B909: 8
+    if cond:
+        break
