@@ -4182,8 +4182,15 @@ class B909Checker(ast.NodeVisitor):
             list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call],
         ] = defaultdict(list)
         self._conditional_block = 0
+        self._next_block_id = 0
+        # depth of active try bodies with except/except* handlers
+        self._in_try_body = 0
         # whether the name now refers to another object than the loop's iterable
         self._iterable_rebound = False
+
+    def _new_block(self) -> int:
+        self._next_block_id += 1
+        return self._next_block_id
 
     def _add_mutation(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call
@@ -4310,13 +4317,47 @@ class B909Checker(ast.NodeVisitor):
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound
         self.visit(node.test)
-        self._conditional_block += 1
+        self._conditional_block = self._new_block()
         self.visit(node.body)
         self._iterable_rebound = iterable_rebound
-        self._conditional_block += 1
+        self._conditional_block = self._new_block()
         self.visit(node.orelse)
         self._iterable_rebound = iterable_rebound
-        self._conditional_block += 1
+        self._conditional_block = self._new_block()
+
+    def visit_Try(self, node: ast.Try | ast.TryStar) -> None:
+        iterable_rebound = self._iterable_rebound
+        if node.handlers:
+            self._in_try_body += 1
+        try:
+            self.visit(node.body)
+        finally:
+            if node.handlers:
+                self._in_try_body -= 1
+        post_body_block = self._conditional_block
+        self._iterable_rebound = iterable_rebound
+        branch_blocks = []
+        for handler in node.handlers:
+            self._conditional_block = self._new_block()
+            if handler.type is not None:
+                self.visit(handler.type)
+            self.visit(handler.body)
+            branch_blocks.append(self._conditional_block)
+            self._iterable_rebound = iterable_rebound
+        if node.orelse:
+            self._conditional_block = self._new_block()
+            self.visit(node.orelse)
+            branch_blocks.append(self._conditional_block)
+            self._iterable_rebound = iterable_rebound
+        self._conditional_block = post_body_block
+        # Execution continues after the try from any branch that didn't exit.
+        for block in branch_blocks:
+            self.mutations[post_body_block].extend(self.mutations.pop(block, []))
+        if node.finalbody:
+            self.visit(node.finalbody)
+            self._iterable_rebound = iterable_rebound
+
+    visit_TryStar = visit_Try
 
     def visit(self, node: ast.AST | list[ast.stmt]) -> ast.AST | list[ast.stmt] | None:
         """Like super-visit but supports iteration over lists."""
@@ -4325,7 +4366,9 @@ class B909Checker(ast.NodeVisitor):
 
         for elem in node:
             self.visit(elem)
-            if isinstance(elem, (ast.Break, ast.Return)):
+            if isinstance(elem, (ast.Break, ast.Return)) or (
+                isinstance(elem, ast.Raise) and self._in_try_body == 0
+            ):
                 self.mutations[self._conditional_block].clear()
         return node
 

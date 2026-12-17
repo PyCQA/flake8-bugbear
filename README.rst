@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: treat uncaught ``raise`` like ``break``/``return`` while still flagging
+  caught raises inside ``try``/``except`` blocks.
 * Reuse cached module imports when resolving names in local scopes.
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B017: report ``pytest.raises(Exception, match=None)`` when there is no

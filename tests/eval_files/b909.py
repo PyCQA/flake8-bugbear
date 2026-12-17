@@ -454,3 +454,184 @@ for elem in some_list:
             some_list.remove(1)
 
     some_list.append(elem)  # B909: 4
+
+
+# Uncaught raise exits the loop, like break or return.
+for elem in some_list:
+    some_list.remove(elem)
+    raise ValueError("stop")
+
+for elem in some_list:
+    if elem == 2:
+        some_list.remove(elem)
+        raise ValueError("stop")
+
+for elem in some_list:
+    if elem == 2:
+        some_list.remove(elem)  # B909: 8
+        if elem == 3:
+            raise ValueError("stop")
+
+
+# A raise inside a try body with except handlers can be caught and continue the loop.
+for elem in some_list:
+    try:
+        some_list.remove(elem)  # B909: 8
+        raise ValueError("caught")
+    except ValueError:
+        pass
+
+for elem in some_list:
+    try:
+        if elem == 2:
+            some_list.remove(elem)  # B909: 12
+            raise ValueError("caught")
+    except ValueError:
+        pass
+
+for elem in some_list:
+    try:
+        some_list.remove(elem)  # B909: 8
+        raise ValueError("caught")
+    except* ValueError:
+        pass
+
+
+# A bare raise inside an except handler is not caught by the same try statement.
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        some_list.remove(elem)
+        raise
+
+
+# Conditional exits in handlers cannot clear mutations outside the try statement.
+for elem in some_list:
+    some_list.remove(elem)  # B909: 4
+    try:
+        risky(elem)
+    except ValueError:
+        raise
+    except TypeError:
+        break
+
+
+# try/finally without except handlers and try/except/else uncaught raises exit the loop.
+for elem in some_list:
+    try:
+        some_list.remove(elem)
+        raise ValueError("stop")
+    finally:
+        cleanup()
+
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        pass
+    else:
+        some_list.remove(elem)
+        raise ValueError("stop")
+
+
+# Enclosing except handlers still catch raises from inner try/finally blocks.
+for elem in some_list:
+    try:
+        try:
+            some_list.remove(elem)  # B909: 12
+            raise ValueError("caught by outer")
+        finally:
+            cleanup()
+    except ValueError:
+        pass
+
+for elem in some_list:
+    try:
+        some_list.remove(elem)
+        break
+    except ValueError:
+        pass
+
+
+# Post-try break/return still clears mutations from try and finally bodies.
+for elem in some_list:
+    try:
+        some_list.remove(elem)
+    except ValueError:
+        pass
+    break
+
+for elem in some_list:
+    try:
+        some_list.remove(elem)
+    finally:
+        cleanup()
+    break
+
+
+def exit_after_try(items):
+    for elem in items:
+        try:
+            items.remove(elem)
+        except ValueError:
+            pass
+        return elem
+
+
+def exit_after_try_finally(items):
+    for elem in items:
+        try:
+            items.remove(elem)
+        finally:
+            cleanup()
+        return elem
+
+
+# Handler blocks stay isolated even after block restoration.
+for elem in some_list:
+    try:
+        if elem == 1:
+            pass
+        some_list.remove(elem)
+    except ValueError:
+        pass
+    break
+
+for elem in some_list:
+    try:
+        some_list.remove(elem)  # B909: 8
+    except ValueError:
+        pass
+    if cond:
+        some_list.append(elem)  # B909: 8
+    else:
+        some_list.clear()  # B909: 8
+
+
+# Post-try break also clears mutations from non-exiting except and else branches.
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        some_list.remove(elem)
+    break
+
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        pass
+    else:
+        some_list.remove(elem)
+    break
+
+for elem in some_list:
+    try:
+        risky(elem)
+    except ValueError:
+        some_list.remove(elem)  # B909: 8
+    else:
+        some_list.append(elem)  # B909: 8
+    if cond:
+        break
