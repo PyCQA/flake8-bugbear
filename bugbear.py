@@ -2565,8 +2565,7 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 self.add_error("B026", starred)
 
-    @staticmethod
-    def _is_b031_group_materialization(node: ast.AST, group_name: str) -> bool:
+    def _is_b031_group_materialization(self, node: ast.AST, group_name: str) -> bool:
         if isinstance(node, ast.Assign):
             targets = node.targets
         elif isinstance(node, ast.AnnAssign):
@@ -2574,16 +2573,19 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return False
 
+        # Rebinding the name to a new container makes it reusable, whatever
+        # the container is built from, e.g. `group = tuple(map(f, group))`.
+        # Calls such as `iter(group)` or `map(f, group)` are not included: they
+        # may still wrap the original generator.
         value = node.value
         return (
             any(isinstance(t, ast.Name) and t.id == group_name for t in targets)
             and isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
-            and value.func.id in {"list", "tuple"}
-            and len(value.args) == 1
-            and isinstance(value.args[0], ast.Name)
-            and value.args[0].id == group_name
-            and not value.keywords
+            and value.func.id in {"list", "tuple", "set", "frozenset", "sorted"}
+            # A parameter or module binding of that name need not build a container.
+            and self._bare_name_is_from("builtins", value.func.id, module_level=True)
+            and not self._is_locally_shadowed("builtins", value.func.id, value.func.id)
         )
 
     def _check_b031_group_usages(
@@ -2642,6 +2644,14 @@ class BugBearVisitor(ast.NodeVisitor):
             num_usages = self._check_b031_group_usage(
                 node.iter, group_name, num_usages, repeated
             )
+            if any(n.id == group_name for n in _assignment_name_nodes(node.target)):
+                # The nested loop rebinds the name, so references in its body
+                # are to the new value, e.g. `for _, group in groupby(group)`.
+                # A nested groupby() loop is checked on its own. If the loop
+                # never runs, its else clause still sees the outer group.
+                return self._check_b031_group_usages(
+                    node.orelse, group_name, num_usages, repeated
+                )
             # Any body reference may run once per nested loop iteration.
             # A nested loop may never run, so its assignments are not definite.
             num_usages = max(
@@ -2742,17 +2752,23 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return node.id in self._module_names[source]
 
-    def _is_locally_shadowed(self, source: str, name: str, local: str) -> bool:
-        """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``."""
+    def _is_locally_shadowed(
+        self, source: str, name: str, local: str, shadowed: bool = False
+    ) -> bool:
+        """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``.
+
+        ``shadowed`` is the state at module level, so a scope that imports it
+        back from ``<source>``, as in ``from builtins import len``, clears it.
+        """
         if len(self.contexts) <= 1:
-            return False
+            return shadowed
         module = self.contexts[0].node
-        source_modules = (
-            self._module_names.setdefault(source, _module_import_names(module, source))
-            if isinstance(module, ast.Module)
-            else set()
-        )
-        shadowed = False
+        if isinstance(module, ast.Module):
+            if source not in self._module_names:
+                self._module_names[source] = _module_import_names(module, source)
+            source_modules = self._module_names[source]
+        else:
+            source_modules = set()
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
@@ -3180,6 +3196,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 isinstance(node.value, ast.Call)
                 and isinstance(node.value.func, ast.Name)
                 and node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
+                # The builtin unless the nearest scope binding it says otherwise.
+                and not self._is_locally_shadowed(
+                    "builtins",
+                    node.value.func.id,
+                    node.value.func.id,
+                    shadowed=not self._bare_name_is_from(
+                        "builtins", node.value.func.id, module_level=True
+                    ),
+                )
             )
             # a lambda that is neither assigned nor passed anywhere is never called
             or (isinstance(node.value, ast.Lambda) and not _lambda_defaults(node.value))

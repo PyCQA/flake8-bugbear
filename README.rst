@@ -846,6 +846,7 @@ UNRELEASED
 
 * B909: treat uncaught ``raise`` like ``break``/``return`` while still flagging
   caught raises inside ``try``/``except`` blocks.
+* Reuse cached module imports when resolving names in local scopes.
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
@@ -871,6 +872,11 @@ UNRELEASED
   import, assignment or class definition.
 * B909: detect calls to ``appendleft``, ``extendleft``, ``popleft`` and
   ``rotate`` on a deque during iteration.
+* B031: allow reusing a group after it is rebound to a new ``list``, ``tuple``,
+  ``set``, ``frozenset`` or ``sorted`` container built from it, and when a nested
+  loop rebinds the group's name as its loop variable.
+* B018: don't report a call such as ``len(x)`` when the module binds that name
+  itself, as in ``def len(...)`` or ``from mylib import sorted``.
 
 26.12.14
 ~~~~~~~~
