@@ -3447,16 +3447,7 @@ class BugBearVisitor(ast.NodeVisitor):
         # `re.match` implicitly anchors the pattern at the start of the string,
         # which often surprises people who meant `re.search`'s behaviour.
         # Opinionated and off by default: select B917 to enable it.
-        if (
-            isinstance(node.func, ast.Name)
-            and self._imported_name("re", node.func.id) == "match"
-            and self._bare_name_is_from("re", "match", local=node.func.id)
-            and not self._is_locally_shadowed("re", "match", node.func.id)
-        ) or (
-            isinstance(node.func, ast.Attribute)
-            and node.func.attr == "match"
-            and self._is_module_name(node.func.value, "re")
-        ):
+        if self._call_from_module(node.func, "re", {"match"}):
             self.add_error("B917", node)
 
     def check_for_b913(self, node: ast.For) -> None:

@@ -1,6 +1,6 @@
 """
 Should emit:
-B917 - on lines 16, 20, 26
+B917 - on lines 14, 18, 24
 """
 
 # A plain import of re.match is re.match too.
@@ -22,6 +22,11 @@ def other(subject):
     from re import match as _match
 
     return _match(r"spam", subject)  # B917: 11
+
+
+# A parameter rebinds the name away from re.match, so it is not reported.
+def shadowed(subject, match):
+    return match(r"spam", subject)
 
 
 unquote("%20")
