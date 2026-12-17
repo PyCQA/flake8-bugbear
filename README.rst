@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B049: recognize import aliases for ``abc.abstractmethod`` and the built-in
+  descriptors ``property``, ``classmethod`` and ``staticmethod``.
 * Reuse cached module imports when resolving names in local scopes.
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B017: report ``pytest.raises(Exception, match=None)`` when there is no
