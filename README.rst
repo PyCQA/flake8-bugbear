@@ -848,6 +848,8 @@ UNRELEASED
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B017: report ``pytest.raises(Exception, match=None)`` when there is no
   ``check`` predicate to filter the exception.
+* B010, B043: only suggest assignment or ``del`` for standalone calls. Neither
+  statement can replace a call inside an expression such as a lambda body.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was

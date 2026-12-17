@@ -1425,26 +1425,21 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     self.add_error("B009", node)
                 elif (
-                    not any(isinstance(n, ast.Lambda) for n in self.node_stack)
-                    and node.func.id == "setattr"
-                    and len(node.args) == 3
+                    (
+                        (node.func.id == "setattr" and len(node.args) == 3)
+                        or (node.func.id == "delattr" and len(node.args) == 2)
+                    )
+                    # Assignment and del can only replace a standalone call.
+                    and isinstance(self.node_stack[-2], ast.Expr)
                     and _is_identifier(node.args[1])
                     and isinstance(node.args[1], ast.Constant)
                     and isinstance(node.args[1].value, str)
                     and not iskeyword(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
                 ):
-                    self.add_error("B010", node)
-                elif (
-                    node.func.id == "delattr"
-                    and len(node.args) == 2
-                    and _is_identifier(node.args[1])
-                    and isinstance(node.args[1], ast.Constant)
-                    and isinstance(node.args[1].value, str)
-                    and not iskeyword(node.args[1].value)
-                    and not self._is_mangled_in_class(node.args[1].value)
-                ):
-                    self.add_error("B043", node)
+                    self.add_error(
+                        "B010" if node.func.id == "setattr" else "B043", node
+                    )
 
         self.check_for_b026(node)
         self.check_for_b028(node)
