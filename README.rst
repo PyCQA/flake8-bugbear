@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B007: do not report a loop control variable that is used in the loop's
+  ``else`` clause.
+
 26.12.17
 ~~~~~~~~
 

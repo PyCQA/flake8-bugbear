@@ -1883,7 +1883,7 @@ class BugBearVisitor(ast.NodeVisitor):
         targets.visit(node.target)
         ctrl_names = set(filter(lambda s: not s.startswith("_"), targets.names))
         body = NameFinder()
-        for expr in node.body:
+        for expr in node.body + node.orelse:
             body.visit(expr)
         unused_names = ctrl_names - set(body.names)
         scope = self.contexts[-1].node
