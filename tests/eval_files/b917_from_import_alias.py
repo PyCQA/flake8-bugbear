@@ -3,12 +3,10 @@ Should emit:
 B917 - on lines 16, 20, 26
 """
 
-# match() imported from re under another name is re.match.
-from re import match as m
-
 # A plain import of re.match is re.match too.
+# match() imported from re under another name is re.match.
 from re import match
-
+from re import match as m
 from urllib.parse import unquote
 
 

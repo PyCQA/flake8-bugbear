@@ -3,10 +3,10 @@ Should emit:
 B917 - on lines 11, 18, 21
 """
 
+import fnmatch as fnm
+
 # match() from an aliased re import is re.match.
 import re as regex
-
-import fnmatch as fnm
 
 if regex.match(r"spam", subject):  # B917: 3
     pass
