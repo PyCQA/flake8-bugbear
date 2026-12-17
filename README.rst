@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: detect slice assignments to the iterable when a loop unpacks its
+  elements.
 * B909: treat uncaught ``raise`` like ``break``/``return`` while still flagging
   caught raises inside ``try``/``except`` blocks.
 * Reuse cached module imports when resolving names in local scopes.

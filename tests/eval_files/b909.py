@@ -235,9 +235,12 @@ records = [("name", 1)]
 for name, value in records:
     records.append((name.upper(), value)) # B909: 4
     del records[0] # B909: 4
+    records[:1] = []  # B909: 4
+    other_records[:1] = []
 
 for [_name, _value] in holder.records:
     holder.records.clear() # B909: 4
+    holder.records[1:] += more  # B909: 4
 
 for name, *values in records:
     records += [(name, *values)] # B909: 4
@@ -259,6 +262,7 @@ for *key, _value in registry.items():
 
 for name, value in records:
     other_records.append((name, value))
+    records[:1] = []
     records.clear()
     break
 

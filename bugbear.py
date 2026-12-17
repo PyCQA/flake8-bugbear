@@ -4062,7 +4062,7 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 return
 
-        # An unpacked key can be rebuilt in a subscript without adding an entry.
+        # An unpacked key can be rebuilt in an index, but not in a slice.
         checker = B909Checker(
             name, key, check_subscript_assignments=check_subscript_assignments
         )
@@ -4234,8 +4234,6 @@ class B909Checker(ast.NodeVisitor):
     def _track_subscript_assignments(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign, targets: list[ast.expr]
     ) -> None:
-        if not self.check_subscript_assignments:
-            return
         iterable_rebound = False
         for target in targets:
             for assignment_target in self._unpack_targets(target):
@@ -4251,6 +4249,10 @@ class B909Checker(ast.NodeVisitor):
                 if (
                     isinstance(assignment_target, ast.Subscript)
                     and _to_name_str(assignment_target.value) == self.name
+                    and (
+                        self.check_subscript_assignments
+                        or isinstance(assignment_target.slice, ast.Slice)
+                    )
                     and (
                         self.key is None
                         or _to_name_str(assignment_target.slice) != self.key
