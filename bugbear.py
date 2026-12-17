@@ -2136,10 +2136,13 @@ class BugBearVisitor(ast.NodeVisitor):
         abstract_decorator: ast.expr | None = None
         for decorator in node.decorator_list:
             path = ".".join(compose_call_path(decorator))
-            if path in {"abstractmethod", "abc.abstractmethod"}:
+            if path == "abstractmethod" or self._call_from_module(
+                decorator, "abc", {"abstractmethod"}
+            ):
                 abstract_decorator = decorator
             elif abstract_decorator is not None and (
                 path in B049_DESCRIPTORS
+                or self._call_from_module(decorator, "builtins", B049_DESCRIPTORS)
                 or (
                     isinstance(decorator, ast.Attribute)
                     and decorator.attr in B049_PROPERTY_ACCESSORS

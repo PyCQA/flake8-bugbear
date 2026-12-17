@@ -1,6 +1,10 @@
 import abc
+import abc as abc_alias
+import builtins as bi
 import functools
 from abc import ABC, abstractmethod
+from abc import abstractmethod as abstract
+from builtins import property as prop_alias
 
 
 class Wrong(ABC):
@@ -152,3 +156,34 @@ class Qualified(ABC):
     @Base.value.setter
     def value(self, v):
         return 1
+
+
+class Aliases:
+    @abc_alias.abstractmethod  # B049: 5, "bi.property"
+    @bi.property
+    def prop(self):
+        return 1
+
+    @abstract  # B049: 5, "prop_alias"
+    @prop_alias
+    def name(self):
+        return 1
+
+    @bi.staticmethod
+    @abstract
+    def valid():
+        return 1
+
+
+def shadowed(abstract, prop_alias):
+    @abstract
+    @property
+    def first(self):
+        return 1
+
+    @abstractmethod
+    @prop_alias
+    def second(self):
+        return 1
+
+    return first, second
