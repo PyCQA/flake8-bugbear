@@ -830,7 +830,7 @@ def _binds_from_source(
     )
 
 
-def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
+def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
     """Whether a module-level ``stmt`` itself binds ``name`` to something else.
 
     That includes unpacking (``name, other = ...``), a ``for`` target and a
@@ -939,13 +939,16 @@ def _module_binding_is_from(
     source_modules = _module_import_names(module, source)
     is_from: bool | None = None
     for stmt in module.body:
-        if any(
-            _binds_from_source(node, source, name, source_modules, local)
-            for node in _module_scope_nodes(stmt)
-        ):
-            is_from = True
-        elif _rebinds_elsewhere(stmt, local):
-            is_from = False
+        for node in _module_scope_nodes(stmt):
+            if _binds_from_source(node, source, name, source_modules, local):
+                is_from = True
+                break
+            # Conditional imports may be compatibility fallbacks. Only extend
+            # the nested rebinding check to assignments.
+            if (
+                node is stmt or isinstance(node, (ast.Assign, ast.AnnAssign))
+            ) and _rebinds_elsewhere(node, local):
+                is_from = False
     if is_from is None:
         return unbound or any(
             _binds_from_source(node, source, name, source_modules, local)

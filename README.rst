@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* Avoid false positives when a module assigns to a builtin or imported name
+  inside a compound statement.
 * B049: recognize import aliases for ``abc.abstractmethod`` and the built-in
   descriptors ``property``, ``classmethod`` and ``staticmethod``.
 * Reuse the result of scanning a function or class body for a local binding
