@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* Reuse the result of scanning a function or class body for a local binding
+  when the same name is checked repeatedly (#708).
 * B909: detect slice assignments to the iterable when a loop unpacks its
   elements.
 * B909: treat uncaught ``raise`` like ``break``/``return`` while still flagging

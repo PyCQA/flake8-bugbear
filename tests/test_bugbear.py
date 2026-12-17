@@ -21,6 +21,7 @@ from flake8.exceptions import PluginExecutionFailed
 from bugbear import (
     BugBearChecker,
     BugBearVisitor,
+    _body_shadow_state,
     _implicit_string_concatenations,
     _module_import_names,
     error,
@@ -235,6 +236,24 @@ def test_nested_loop_bindings(source, expected):
     visitor.visit(ast.parse(source))
     errors = [error for error in visitor.errors if error.message.startswith("B045")]
     assert [error.vars[0] for error in errors] == expected
+
+
+def test_b018_reuses_body_scan_per_scope() -> None:
+    from unittest.mock import patch
+
+    source = (
+        "def first():\n"
+        "    len([])\n"
+        "    len([])\n"
+        "def second(len):\n"
+        "    len([])\n"
+        "    len([])\n"
+    )
+    visitor = BugBearVisitor(filename="example.py", lines=source.splitlines())
+    with patch("bugbear._body_shadow_state", wraps=_body_shadow_state) as scan:
+        visitor.visit(ast.parse(source))
+    assert [e.lineno for e in visitor.errors if e.message.startswith("B018")] == [2, 3]
+    assert sum(call.args[2] == "len" for call in scan.call_args_list) == 2
 
 
 def test_b018_reuses_module_import_scan() -> None:

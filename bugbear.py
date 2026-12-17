@@ -1168,6 +1168,11 @@ class BugBearVisitor(ast.NodeVisitor):
     _bare_names: dict[tuple[str, str, bool, bool, str], bool] = field(
         factory=dict, init=False
     )
+    # A whole-body scan depends on the scope and the incoming binding state,
+    # not on the particular call that prompted the lookup.
+    _body_shadows: dict[tuple[ast.AST, str, str, str, bool], bool] = field(
+        factory=dict, init=False
+    )
     # Names a module (itertools) is imported as in this module.
     _module_names: dict[str, set[str]] = field(factory=dict, init=False)
     # Names imported from a module (itertools) under another name, to the
@@ -2767,12 +2772,7 @@ class BugBearVisitor(ast.NodeVisitor):
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
-            if isinstance(scope, ast.ClassDef):
-                if idx == last_idx:
-                    shadowed = _body_shadow_state(
-                        scope.body, source, name, local, source_modules, shadowed
-                    )
-            elif isinstance(
+            if isinstance(
                 scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
             ):
                 if any(
@@ -2783,10 +2783,15 @@ class BugBearVisitor(ast.NodeVisitor):
             elif isinstance(scope, FUNCTION_NODES):
                 if local in _function_arg_names(scope.args):
                     shadowed = True
-                if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    shadowed = _body_shadow_state(
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
+                idx == last_idx and isinstance(scope, ast.ClassDef)
+            ):
+                key = (scope, source, name, local, shadowed)
+                if key not in self._body_shadows:
+                    self._body_shadows[key] = _body_shadow_state(
                         scope.body, source, name, local, source_modules, shadowed
                     )
+                shadowed = self._body_shadows[key]
         return shadowed
 
     def _call_from_module(
