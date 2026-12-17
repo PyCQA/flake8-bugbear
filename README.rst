@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.17
+~~~~~~~~
+
 * Avoid false positives when a module assigns to a builtin or imported name
   inside a compound statement.
 * B049: recognize import aliases for ``abc.abstractmethod`` and the built-in
