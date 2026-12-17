@@ -3963,17 +3963,30 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B044", node, "non-empty dict", "the condition")
         # non-empty tuples are already reported by pyflakes (F631)
 
+    def _is_fromkeys_receiver(self, receiver: ast.expr) -> bool:
+        if isinstance(receiver, (ast.Dict, ast.DictComp)):
+            return True
+        if isinstance(receiver, ast.Call):
+            receiver = receiver.func
+        if isinstance(receiver, ast.Name) and receiver.id in {"dict", "OrderedDict"}:
+            name = receiver.id
+            source = "builtins" if name == "dict" else "collections"
+            return not self._is_locally_shadowed(
+                source,
+                name,
+                name,
+                shadowed=not self._bare_name_is_from(source, name, module_level=True),
+            )
+        return (
+            self._call_from_module(receiver, "builtins", {"dict"}) is not None
+            or self._call_from_module(receiver, "collections", {"OrderedDict"})
+            is not None
+        )
+
     def check_for_b046(self, node: ast.Call) -> None:
         if not isinstance(node.func, ast.Attribute) or node.func.attr != "fromkeys":
             return
-
-        receiver = node.func.value
-        if isinstance(receiver, ast.Call):
-            receiver = receiver.func
-        if (
-            ".".join(compose_call_path(receiver)) not in B046_DICT_TYPES
-            and self._call_from_module(receiver, "collections", {"OrderedDict"}) is None
-        ):
+        if not self._is_fromkeys_receiver(node.func.value):
             return
 
         if len(node.args) == 2:
@@ -4942,11 +4955,6 @@ B019_CACHES = {
     "lru_cache",
     "async_lru.alru_cache",
     "alru_cache",
-}
-B046_DICT_TYPES = {
-    "dict",
-    "OrderedDict",
-    "collections.OrderedDict",
 }
 B902_IMPLICIT_CLASSMETHODS = {"__new__", "__init_subclass__", "__class_getitem__"}
 B902_SELF = ["self"]  # it's a list because the first is preferred
