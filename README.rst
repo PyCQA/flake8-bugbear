@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* Reuse the result of scanning a function or class body for a local binding
+  when the same name is checked repeatedly (#708).
 * Reuse cached module imports when resolving names in local scopes.
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B017: report ``pytest.raises(Exception, match=None)`` when there is no
