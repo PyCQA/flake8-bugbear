@@ -854,6 +854,8 @@ UNRELEASED
 ~~~~~~~~~~
 
 * B044: check the value of an assignment expression used as an assertion.
+* B035: report signed numeric keys in dict comprehensions, such as
+  ``{-1: item for item in items}``.
 * B007: do not report a loop control variable that is used in the loop's
   ``else`` clause.
 * B003: detect replacements of ``os.environ`` in chained assignments,

@@ -2933,6 +2933,19 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if isinstance(node.key, ast.Constant):
             self.add_error("B035", node.key, node.key.value)
+        elif (
+            isinstance(node.key, ast.UnaryOp)
+            and isinstance(node.key.op, (ast.UAdd, ast.USub))
+            and isinstance(node.key.operand, ast.Constant)
+            and isinstance(node.key.operand.value, (int, float, complex))
+        ):
+            # A leading sign is a separate AST node, even for a literal.
+            value = node.key.operand.value
+            self.add_error(
+                "B035",
+                node.key,
+                -value if isinstance(node.key.op, ast.USub) else +value,
+            )
         elif isinstance(node.key, ast.Name):
             if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
                 node
