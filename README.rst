@@ -280,7 +280,8 @@ code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
 (if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
-(e.g. ``with self.assertRaises(Exception) as ex:``).
+(e.g. ``with self.assertRaises(Exception) as ex:``). A tuple containing
+``Exception`` or ``BaseException`` is just as broad.
 
 .. code-block:: python
 
@@ -864,6 +865,8 @@ UNRELEASED
   unpacking targets and annotated assignments with a value.
 * B917: add an optional check for calls to ``re.match``, which implicitly
   anchors the pattern at the start of the string (#132).
+* B017: check exception tuples passed to ``assertRaises`` and ``pytest.raises``
+  for ``Exception`` and ``BaseException``.
 
 26.12.17
 ~~~~~~~~
