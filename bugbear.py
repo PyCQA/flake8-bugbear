@@ -4091,22 +4091,25 @@ class BugBearVisitor(ast.NodeVisitor):
 
         key = _to_name_str(target)
         check_subscript_assignments = target is None or key is not None
-        if not check_subscript_assignments:
-            if not isinstance(node.target, (ast.Tuple, ast.List)):
-                return
-            # An unpacked target can rebind the iterable's name or its receiver.
-            bound_names = (
-                _to_name_str(binding)
-                for binding in ast.walk(node.target)
-                if isinstance(binding, (ast.Name, ast.Attribute))
-                and isinstance(binding.ctx, ast.Store)
-            )
-            if any(
-                bound_name is not None
-                and (name == bound_name or name.startswith(f"{bound_name}."))
-                for bound_name in bound_names
-            ):
-                return
+        if not check_subscript_assignments and not isinstance(
+            node.target, (ast.Tuple, ast.List)
+        ):
+            return
+
+        # Any part of the original loop target can replace the iterable or its
+        # receiver, including the value in "for key, mapping in mapping.items()".
+        bound_names = (
+            _to_name_str(binding)
+            for binding in ast.walk(node.target)
+            if isinstance(binding, (ast.Name, ast.Attribute))
+            and isinstance(binding.ctx, ast.Store)
+        )
+        if any(
+            bound_name is not None
+            and (name == bound_name or name.startswith(f"{bound_name}."))
+            for bound_name in bound_names
+        ):
+            return
 
         # An unpacked key can be rebuilt in an index, but not in a slice.
         checker = B909Checker(
