@@ -1504,13 +1504,14 @@ class BugBearVisitor(ast.NodeVisitor):
     def visit_Assign(self, node: ast.Assign) -> None:
         self.check_for_b040_usage(node.value)
         self.check_for_b916(node.targets, node.value)
-        if len(node.targets) == 1:
-            t = node.targets[0]
-
-            if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name):
-                if (t.value.id, t.attr) == ("os", "environ"):
-                    self.add_error("B003", node)
+        for target in node.targets:
+            self.check_for_b003(target)
         self.generic_visit(node)
+
+    def check_for_b003(self, target: ast.expr) -> None:
+        for name, attribute in _dotted_targets(target):
+            if name == "os.environ":
+                self.add_error("B003", attribute)
 
     def check_for_b916(
         self, targets: Iterable[ast.expr], value: ast.expr | None
@@ -1694,6 +1695,8 @@ class BugBearVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        if node.value is not None:
+            self.check_for_b003(node.target)
         self.check_for_b032(node)
         self.check_for_b040_usage(node.value)
         self.check_for_b916([node.target], node.value)
@@ -4661,7 +4664,7 @@ def _definition_expressions(
 
 
 def _dotted_targets(target: ast.AST) -> Iterator[tuple[str, ast.Attribute]]:
-    """Yield the attribute paths a `for` statement rebinds on each iteration."""
+    """Yield the attribute paths bound by an assignment or loop target."""
     if isinstance(target, (ast.Tuple, ast.List)):
         for element in target.elts:
             yield from _dotted_targets(element)
