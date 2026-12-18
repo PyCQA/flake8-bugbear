@@ -6,6 +6,14 @@ regular_nested_dict = {"a": 1, "nested": {"b": 2, "c": "three"}}
 bad_const_key_str = {"a": i for i in range(3)} # B035: 21, "a"
 bad_const_key_int = {1: i for i in range(3)} # B035: 21, 1
 
+# A leading sign does not make the key depend on the loop variable.
+negative = {-1: i for i in range(3)}  # B035: 12, -1
+positive = {+1: i for i in range(3)}  # B035: 12, 1
+fraction = {-0.5: i for i in range(3)}  # B035: 12, -0.5
+imaginary = {-1j: i for i in range(3)}  # B035: 13, -1j
+varying = {-i: i for i in range(3)}
+expression = {+(i + 1): i for i in range(3)}
+
 # OK - const value in dict comp
 const_val = {i: "a" for i in range(3)}
 
