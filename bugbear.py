@@ -1079,15 +1079,18 @@ def _body_shadow_state(
     local: str,
     source_modules: set[str],
     initial: bool,
+    module_shadowed: bool = False,
 ) -> bool:
     scoped_nodes = [list(_scope_binding_nodes(stmt)) for stmt in body]
-    if any(
-        isinstance(node, ast.Global) and local in node.names
-        for nodes in scoped_nodes
-        for node in nodes
-    ):
-        return False
-    shadowed = initial
+    shadowed = (
+        module_shadowed
+        if any(
+            isinstance(node, ast.Global) and local in node.names
+            for nodes in scoped_nodes
+            for node in nodes
+        )
+        else initial
+    )
     for nodes in scoped_nodes:
         if any(
             _binds_from_source(node, source, name, source_modules, local)
@@ -1173,7 +1176,7 @@ class BugBearVisitor(ast.NodeVisitor):
     )
     # A whole-body scan depends on the scope and the incoming binding state,
     # not on the particular call that prompted the lookup.
-    _body_shadows: dict[tuple[ast.AST, str, str, str, bool], bool] = field(
+    _body_shadows: dict[tuple[ast.AST, str, str, str, bool, bool], bool] = field(
         factory=dict, init=False
     )
     # Names a module (itertools) is imported as in this module.
@@ -2773,6 +2776,7 @@ class BugBearVisitor(ast.NodeVisitor):
             source_modules = self._module_names[source]
         else:
             source_modules = set()
+        module_shadowed = shadowed
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
@@ -2790,10 +2794,16 @@ class BugBearVisitor(ast.NodeVisitor):
             if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
                 idx == last_idx and isinstance(scope, ast.ClassDef)
             ):
-                key = (scope, source, name, local, shadowed)
+                key = (scope, source, name, local, shadowed, module_shadowed)
                 if key not in self._body_shadows:
                     self._body_shadows[key] = _body_shadow_state(
-                        scope.body, source, name, local, source_modules, shadowed
+                        scope.body,
+                        source,
+                        name,
+                        local,
+                        source_modules,
+                        shadowed,
+                        module_shadowed=module_shadowed,
                     )
                 shadowed = self._body_shadows[key]
         return shadowed

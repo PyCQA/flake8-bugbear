@@ -275,6 +275,66 @@ def test_b018_reuses_module_import_scan() -> None:
     assert 0 < scan_counts[0] == scan_counts[1]
 
 
+@pytest.mark.parametrize(
+    ("code", "source", "expected_lines"),
+    [
+        (
+            "B018",
+            "def len(x):\n    return x\ndef use(items):\n    global len\n    len(items)\n",
+            [],
+        ),
+        (
+            "B018",
+            "def len(x):\n"
+            "    return x\n"
+            "def outer():\n"
+            "    from builtins import len\n"
+            "    def inner(items):\n"
+            "        global len\n"
+            "        len(items)\n",
+            [],
+        ),
+        (
+            "B018",
+            "def outer(len):\n"
+            "    def inner(items):\n"
+            "        global len\n"
+            "        len(items)\n",
+            [4],
+        ),
+        (
+            "B018",
+            "def custom(x):\n"
+            "    return x\n"
+            "def use(items):\n"
+            "    global len\n"
+            "    len = custom\n"
+            "    len(items)\n",
+            [],
+        ),
+        (
+            "B046",
+            "class dict:\n"
+            "    @staticmethod\n"
+            "    def fromkeys(keys, val):\n"
+            "        return {}\n"
+            "def use(keys):\n"
+            "    global dict\n"
+            "    dict.fromkeys(keys, [])\n",
+            [],
+        ),
+    ],
+)
+def test_global_declarations_restore_module_shadow_state(
+    code: str, source: str, expected_lines: list[int]
+) -> None:
+    visitor = BugBearVisitor(filename="example.py", lines=source.splitlines())
+    visitor.visit(ast.parse(source))
+    assert [
+        e.lineno for e in visitor.errors if e.message.startswith(code)
+    ] == expected_lines
+
+
 @pytest.mark.parametrize("star", ["", "*"])
 def test_b025_message(star):
     source = (
