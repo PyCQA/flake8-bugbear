@@ -115,6 +115,23 @@ def test_b915_selection(tmp_path, selection, expected_count):
     assert result.stdout.count("B915") == expected_count
 
 
+@pytest.mark.parametrize(
+    "selection, expected_count",
+    [([], 0), (["--select=B917"], 1), (["--extend-select=B917"], 1)],
+)
+def test_b917_selection(tmp_path, selection, expected_count):
+    path = tmp_path / "anchored.py"
+    path.write_text("import re\n\nre.match(r'spam', 'subject')\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "flake8", "--isolated", *selection, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == bool(expected_count), result.stderr
+    assert result.stdout.count("B917") == expected_count
+
+
 @pytest.mark.parametrize("code", ["B014", "B047"])
 @pytest.mark.parametrize(
     "parameters, binding, expected",

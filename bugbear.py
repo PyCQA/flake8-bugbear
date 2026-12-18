@@ -376,7 +376,7 @@ def _is_identifier(arg: ast.expr) -> bool:
     if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
         return False
 
-    return re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", arg.value) is not None
+    return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", arg.value) is not None
 
 
 def _flatten_excepthandler(node: ast.expr | None) -> Iterator[ast.expr | None]:
@@ -1461,6 +1461,7 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b910(node)
         self.check_for_b911(node)
         self.check_for_b912(node)
+        self.check_for_b917(node)
         self.check_for_b048(node)
 
         # no need for copying, if used in nested calls it will be set to None
@@ -2082,8 +2083,11 @@ class BugBearVisitor(ast.NodeVisitor):
             if not (
                 isinstance(item_context, ast.Call)
                 and len(item_context.args) == 1
-                and isinstance(item_context.args[0], ast.Name)
-                and item_context.args[0].id in {"Exception", "BaseException"}
+                and any(
+                    isinstance(exc, ast.Name)
+                    and exc.id in {"Exception", "BaseException"}
+                    for exc in _flatten_excepthandler(item_context.args[0])
+                )
                 and not item.optional_vars
             ):
                 continue
@@ -2629,7 +2633,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     self.add_error("B031", node, node.id)
             return num_usages
 
-        if isinstance(node, ast.If):
+        if isinstance(node, (ast.If, ast.IfExp)):
             num_usages = self._check_b031_group_usage(
                 node.test, group_name, num_usages, repeated
             )
@@ -2637,11 +2641,12 @@ class BugBearVisitor(ast.NodeVisitor):
             # instead of adding usages from mutually exclusive branches.
             return max(
                 self._check_b031_group_usages(
-                    node.body, group_name, num_usages, repeated
-                ),
-                self._check_b031_group_usages(
-                    node.orelse, group_name, num_usages, repeated
-                ),
+                    branch if isinstance(branch, list) else [branch],
+                    group_name,
+                    num_usages,
+                    repeated,
+                )
+                for branch in (node.body, node.orelse)
             )
 
         if isinstance(node, (ast.For, ast.AsyncFor)):
@@ -2942,6 +2947,19 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if isinstance(node.key, ast.Constant):
             self.add_error("B035", node.key, node.key.value)
+        elif (
+            isinstance(node.key, ast.UnaryOp)
+            and isinstance(node.key.op, (ast.UAdd, ast.USub))
+            and isinstance(node.key.operand, ast.Constant)
+            and isinstance(node.key.operand.value, (int, float, complex))
+        ):
+            # A leading sign is a separate AST node, even for a literal.
+            value = node.key.operand.value
+            self.add_error(
+                "B035",
+                node.key,
+                -value if isinstance(node.key.op, ast.USub) else +value,
+            )
         elif isinstance(node.key, ast.Name):
             if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
                 node
@@ -3451,6 +3469,13 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if not _has_explicit_strict(node):
             self.add_error("B912", node)
+
+    def check_for_b917(self, node: ast.Call) -> None:
+        # `re.match` implicitly anchors the pattern at the start of the string,
+        # which often surprises people who meant `re.search`'s behaviour.
+        # Opinionated and off by default: select B917 to enable it.
+        if self._call_from_module(node.func, "re", {"match"}):
+            self.add_error("B917", node)
 
     def check_for_b913(self, node: ast.For) -> None:
         if not (
@@ -5427,6 +5452,13 @@ error_codes = {
             "Consider `{}`, or use a non-constant name."
         )
     ),
+    "B917": Error(
+        message=(
+            "B917 `re.match` implicitly anchors the pattern at the start of the "
+            "string. Did you mean `re.search` (search anywhere) or `re.fullmatch` "
+            "(match the whole string)?"
+        )
+    ),
     "B950": Error(message="B950 line too long ({} > {} characters)"),
 }
 
@@ -5447,5 +5479,6 @@ disabled_by_default = [
     "B914",
     "B915",
     "B916",
+    "B917",
     "B950",
 ]

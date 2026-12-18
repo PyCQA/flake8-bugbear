@@ -280,7 +280,8 @@ code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
 (if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
-(e.g. ``with self.assertRaises(Exception) as ex:``).
+(e.g. ``with self.assertRaises(Exception) as ex:``). A tuple containing
+``Exception`` or ``BaseException`` is just as broad.
 
 .. code-block:: python
 
@@ -723,6 +724,15 @@ recognizes literals and comprehensions, not calls, aliases, or unpacking.
 Use a tuple, frozenset, or read-only mapping where appropriate, or rename a
 deliberately mutable value. Read-only mappings do not freeze their contents.
 
+.. _B917:
+
+**B917**: ``re.match`` anchors the pattern at the start of the string, so a
+pattern that matches later in the string silently finds nothing. This optional
+check takes that implicit anchor as a mistake and asks for ``re.search`` (find
+the pattern anywhere) or ``re.fullmatch`` (require it to cover the whole
+string) instead. Only the module-level ``re.match`` call is reported; the
+``match()`` method of a compiled pattern is left alone.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -845,10 +855,18 @@ UNRELEASED
 ~~~~~~~~~~
 
 * B044: check the value of an assignment expression used as an assertion.
+* B035: report signed numeric keys in dict comprehensions, such as
+  ``{-1: item for item in items}``.
 * B007: do not report a loop control variable that is used in the loop's
   ``else`` clause.
+* B031: don't count uses of a ``groupby()`` iterator in opposite arms of a
+  conditional expression as two uses.
 * B003: detect replacements of ``os.environ`` in chained assignments,
   unpacking targets and annotated assignments with a value.
+* B917: add an optional check for calls to ``re.match``, which implicitly
+  anchors the pattern at the start of the string (#132).
+* B017: check exception tuples passed to ``assertRaises`` and ``pytest.raises``
+  for ``Exception`` and ``BaseException``.
 
 26.12.17
 ~~~~~~~~
