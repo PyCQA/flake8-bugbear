@@ -345,3 +345,23 @@ async def async_for_loops(xs):
 
     async for j in xs:
         print(j)
+
+
+# A loop variable used only in the loop's `else` clause is used.
+for i in range(3):
+    pass
+else:
+    print(i)
+
+
+for i, j in [(1, 2)]:  # B007: 7, "j"
+    pass
+else:
+    print(i)
+
+
+async def async_for_else(xs):
+    async for i in xs:
+        pass
+    else:
+        print(i)

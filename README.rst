@@ -844,10 +844,29 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B044: check the value of an assignment expression used as an assertion.
+* B007: do not report a loop control variable that is used in the loop's
+  ``else`` clause.
+
+26.12.17
+~~~~~~~~
+
+* Avoid false positives when a module assigns to a builtin or imported name
+  inside a compound statement.
+* B049: recognize import aliases for ``abc.abstractmethod`` and the built-in
+  descriptors ``property``, ``classmethod`` and ``staticmethod``.
+* Reuse the result of scanning a function or class body for a local binding
+  when the same name is checked repeatedly (#708).
+* B909: detect slice assignments to the iterable when a loop unpacks its
+  elements.
+* B909: treat uncaught ``raise`` like ``break``/``return`` while still flagging
+  caught raises inside ``try``/``except`` blocks.
 * Reuse cached module imports when resolving names in local scopes.
 * B909: ignore deferred lambda bodies, but check eager defaults and direct calls.
 * B017: report ``pytest.raises(Exception, match=None)`` when there is no
   ``check`` predicate to filter the exception.
+* B010, B043: only suggest assignment or ``del`` for standalone calls. Neither
+  statement can replace a call inside an expression such as a lambda body.
 * B023, B035: recognize names bound by list and starred unpacking in
   comprehension targets.
 * B950: report a long last line that doesn't end with a newline, which was

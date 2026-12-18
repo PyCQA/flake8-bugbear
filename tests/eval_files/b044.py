@@ -41,3 +41,11 @@ assert {}
 assert {**a}
 assert ()
 assert (x, y)  # F631, from pyflakes
+
+# Assignment expressions return the assigned value.
+assert (matches := (x for x in a))  # B044: 0, "generator_expression", "`all()`"
+assert (items := [x])  # B044: 0, "non-empty list", "the condition"
+assert (outer := (inner := "text"))  # B044: 0, "non-empty string", "the condition"
+assert (filtered := [x for x in a])
+assert (count := len(a))
+assert (found := "x") == "y"

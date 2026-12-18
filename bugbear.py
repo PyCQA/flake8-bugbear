@@ -23,7 +23,7 @@ import pycodestyle  # type: ignore
 from attrs import define, field
 from flake8.exceptions import PluginExecutionFailed
 
-__version__ = "26.12.14"
+__version__ = "26.12.17"
 
 LOG = logging.getLogger("flake8.bugbear")
 CONTEXTFUL_NODES = (
@@ -830,7 +830,7 @@ def _binds_from_source(
     )
 
 
-def _rebinds_elsewhere(stmt: ast.stmt, name: str) -> bool:
+def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
     """Whether a module-level ``stmt`` itself binds ``name`` to something else.
 
     That includes unpacking (``name, other = ...``), a ``for`` target and a
@@ -939,13 +939,16 @@ def _module_binding_is_from(
     source_modules = _module_import_names(module, source)
     is_from: bool | None = None
     for stmt in module.body:
-        if any(
-            _binds_from_source(node, source, name, source_modules, local)
-            for node in _module_scope_nodes(stmt)
-        ):
-            is_from = True
-        elif _rebinds_elsewhere(stmt, local):
-            is_from = False
+        for node in _module_scope_nodes(stmt):
+            if _binds_from_source(node, source, name, source_modules, local):
+                is_from = True
+                break
+            # Conditional imports may be compatibility fallbacks. Only extend
+            # the nested rebinding check to assignments.
+            if (
+                node is stmt or isinstance(node, (ast.Assign, ast.AnnAssign))
+            ) and _rebinds_elsewhere(node, local):
+                is_from = False
     if is_from is None:
         return unbound or any(
             _binds_from_source(node, source, name, source_modules, local)
@@ -1166,6 +1169,11 @@ class BugBearVisitor(ast.NodeVisitor):
     # Bare names (groupby, batched, map) already resolved for this module, keyed
     # by the module they are expected to come from.
     _bare_names: dict[tuple[str, str, bool, bool, str], bool] = field(
+        factory=dict, init=False
+    )
+    # A whole-body scan depends on the scope and the incoming binding state,
+    # not on the particular call that prompted the lookup.
+    _body_shadows: dict[tuple[ast.AST, str, str, str, bool], bool] = field(
         factory=dict, init=False
     )
     # Names a module (itertools) is imported as in this module.
@@ -1425,26 +1433,21 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     self.add_error("B009", node)
                 elif (
-                    not any(isinstance(n, ast.Lambda) for n in self.node_stack)
-                    and node.func.id == "setattr"
-                    and len(node.args) == 3
+                    (
+                        (node.func.id == "setattr" and len(node.args) == 3)
+                        or (node.func.id == "delattr" and len(node.args) == 2)
+                    )
+                    # Assignment and del can only replace a standalone call.
+                    and isinstance(self.node_stack[-2], ast.Expr)
                     and _is_identifier(node.args[1])
                     and isinstance(node.args[1], ast.Constant)
                     and isinstance(node.args[1].value, str)
                     and not iskeyword(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
                 ):
-                    self.add_error("B010", node)
-                elif (
-                    node.func.id == "delattr"
-                    and len(node.args) == 2
-                    and _is_identifier(node.args[1])
-                    and isinstance(node.args[1], ast.Constant)
-                    and isinstance(node.args[1].value, str)
-                    and not iskeyword(node.args[1].value)
-                    and not self._is_mangled_in_class(node.args[1].value)
-                ):
-                    self.add_error("B043", node)
+                    self.add_error(
+                        "B010" if node.func.id == "setattr" else "B043", node
+                    )
 
         self.check_for_b026(node)
         self.check_for_b028(node)
@@ -1883,7 +1886,7 @@ class BugBearVisitor(ast.NodeVisitor):
         targets.visit(node.target)
         ctrl_names = set(filter(lambda s: not s.startswith("_"), targets.names))
         body = NameFinder()
-        for expr in node.body:
+        for expr in node.body + node.orelse:
             body.visit(expr)
         unused_names = ctrl_names - set(body.names)
         scope = self.contexts[-1].node
@@ -2134,10 +2137,13 @@ class BugBearVisitor(ast.NodeVisitor):
         abstract_decorator: ast.expr | None = None
         for decorator in node.decorator_list:
             path = ".".join(compose_call_path(decorator))
-            if path in {"abstractmethod", "abc.abstractmethod"}:
+            if path == "abstractmethod" or self._call_from_module(
+                decorator, "abc", {"abstractmethod"}
+            ):
                 abstract_decorator = decorator
             elif abstract_decorator is not None and (
                 path in B049_DESCRIPTORS
+                or self._call_from_module(decorator, "builtins", B049_DESCRIPTORS)
                 or (
                     isinstance(decorator, ast.Attribute)
                     and decorator.attr in B049_PROPERTY_ACCESSORS
@@ -2770,12 +2776,7 @@ class BugBearVisitor(ast.NodeVisitor):
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
-            if isinstance(scope, ast.ClassDef):
-                if idx == last_idx:
-                    shadowed = _body_shadow_state(
-                        scope.body, source, name, local, source_modules, shadowed
-                    )
-            elif isinstance(
+            if isinstance(
                 scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
             ):
                 if any(
@@ -2786,10 +2787,15 @@ class BugBearVisitor(ast.NodeVisitor):
             elif isinstance(scope, FUNCTION_NODES):
                 if local in _function_arg_names(scope.args):
                     shadowed = True
-                if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    shadowed = _body_shadow_state(
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
+                idx == last_idx and isinstance(scope, ast.ClassDef)
+            ):
+                key = (scope, source, name, local, shadowed)
+                if key not in self._body_shadows:
+                    self._body_shadows[key] = _body_shadow_state(
                         scope.body, source, name, local, source_modules, shadowed
                     )
+                shadowed = self._body_shadows[key]
         return shadowed
 
     def _call_from_module(
@@ -3944,6 +3950,8 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b044(self, node: ast.Assert) -> None:
         test = node.test
+        while isinstance(test, ast.NamedExpr):
+            test = test.value
         if isinstance(test, ast.GeneratorExp):
             self.add_error("B044", node, "generator_expression", "`all()`")
         elif isinstance(test, ast.Lambda):
@@ -4065,7 +4073,7 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 return
 
-        # An unpacked key can be rebuilt in a subscript without adding an entry.
+        # An unpacked key can be rebuilt in an index, but not in a slice.
         checker = B909Checker(
             name, key, check_subscript_assignments=check_subscript_assignments
         )
@@ -4185,8 +4193,15 @@ class B909Checker(ast.NodeVisitor):
             list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call],
         ] = defaultdict(list)
         self._conditional_block = 0
+        self._next_block_id = 0
+        # depth of active try bodies with except/except* handlers
+        self._in_try_body = 0
         # whether the name now refers to another object than the loop's iterable
         self._iterable_rebound = False
+
+    def _new_block(self) -> int:
+        self._next_block_id += 1
+        return self._next_block_id
 
     def _add_mutation(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call
@@ -4230,8 +4245,6 @@ class B909Checker(ast.NodeVisitor):
     def _track_subscript_assignments(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign, targets: list[ast.expr]
     ) -> None:
-        if not self.check_subscript_assignments:
-            return
         iterable_rebound = False
         for target in targets:
             for assignment_target in self._unpack_targets(target):
@@ -4247,6 +4260,10 @@ class B909Checker(ast.NodeVisitor):
                 if (
                     isinstance(assignment_target, ast.Subscript)
                     and _to_name_str(assignment_target.value) == self.name
+                    and (
+                        self.check_subscript_assignments
+                        or isinstance(assignment_target.slice, ast.Slice)
+                    )
                     and (
                         self.key is None
                         or _to_name_str(assignment_target.slice) != self.key
@@ -4313,13 +4330,47 @@ class B909Checker(ast.NodeVisitor):
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound
         self.visit(node.test)
-        self._conditional_block += 1
+        self._conditional_block = self._new_block()
         self.visit(node.body)
         self._iterable_rebound = iterable_rebound
-        self._conditional_block += 1
+        self._conditional_block = self._new_block()
         self.visit(node.orelse)
         self._iterable_rebound = iterable_rebound
-        self._conditional_block += 1
+        self._conditional_block = self._new_block()
+
+    def visit_Try(self, node: ast.Try | ast.TryStar) -> None:
+        iterable_rebound = self._iterable_rebound
+        if node.handlers:
+            self._in_try_body += 1
+        try:
+            self.visit(node.body)
+        finally:
+            if node.handlers:
+                self._in_try_body -= 1
+        post_body_block = self._conditional_block
+        self._iterable_rebound = iterable_rebound
+        branch_blocks = []
+        for handler in node.handlers:
+            self._conditional_block = self._new_block()
+            if handler.type is not None:
+                self.visit(handler.type)
+            self.visit(handler.body)
+            branch_blocks.append(self._conditional_block)
+            self._iterable_rebound = iterable_rebound
+        if node.orelse:
+            self._conditional_block = self._new_block()
+            self.visit(node.orelse)
+            branch_blocks.append(self._conditional_block)
+            self._iterable_rebound = iterable_rebound
+        self._conditional_block = post_body_block
+        # Execution continues after the try from any branch that didn't exit.
+        for block in branch_blocks:
+            self.mutations[post_body_block].extend(self.mutations.pop(block, []))
+        if node.finalbody:
+            self.visit(node.finalbody)
+            self._iterable_rebound = iterable_rebound
+
+    visit_TryStar = visit_Try
 
     def visit(self, node: ast.AST | list[ast.stmt]) -> ast.AST | list[ast.stmt] | None:
         """Like super-visit but supports iteration over lists."""
@@ -4328,7 +4379,9 @@ class B909Checker(ast.NodeVisitor):
 
         for elem in node:
             self.visit(elem)
-            if isinstance(elem, (ast.Break, ast.Return)):
+            if isinstance(elem, (ast.Break, ast.Return)) or (
+                isinstance(elem, ast.Raise) and self._in_try_body == 0
+            ):
                 self.mutations[self._conditional_block].clear()
         return node
 
