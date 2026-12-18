@@ -2627,7 +2627,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     self.add_error("B031", node, node.id)
             return num_usages
 
-        if isinstance(node, ast.If):
+        if isinstance(node, (ast.If, ast.IfExp)):
             num_usages = self._check_b031_group_usage(
                 node.test, group_name, num_usages, repeated
             )
@@ -2635,11 +2635,12 @@ class BugBearVisitor(ast.NodeVisitor):
             # instead of adding usages from mutually exclusive branches.
             return max(
                 self._check_b031_group_usages(
-                    node.body, group_name, num_usages, repeated
-                ),
-                self._check_b031_group_usages(
-                    node.orelse, group_name, num_usages, repeated
-                ),
+                    branch if isinstance(branch, list) else [branch],
+                    group_name,
+                    num_usages,
+                    repeated,
+                )
+                for branch in (node.body, node.orelse)
             )
 
         if isinstance(node, (ast.For, ast.AsyncFor)):
