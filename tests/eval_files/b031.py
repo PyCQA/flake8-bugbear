@@ -78,6 +78,21 @@ for _section, section_items in groupby(items, key=lambda p: p[1]):
     else:
         collect_shop_items("Joe", section_items)
 
+# Only the selected arm of a conditional expression consumes the group.
+for key, group in groupby(items):
+    result = list(group) if key else tuple(group)
+    print(group)  # B031: 10, "group"
+
+for key, group in groupby(items):
+    result = list(group) if key == "a" else tuple(group) if key == "b" else set(group)
+
+# The test runs before the selected arm, and uses in one arm still add up.
+for _, group in groupby(items):
+    result = list(group) if any(group) else []  # B031: 18, "group"
+
+for key, group in groupby(items):
+    result = (list(group), tuple(group)) if key else []  # B031: 33, "group"
+
 # Each arm of an if/elif/else chain is also mutually exclusive
 for _section, section_items in groupby(items, key=lambda p: p[1]):
     if _section == "greens":

@@ -847,6 +847,8 @@ UNRELEASED
 * B044: check the value of an assignment expression used as an assertion.
 * B007: do not report a loop control variable that is used in the loop's
   ``else`` clause.
+* B031: don't count uses of a ``groupby()`` iterator in opposite arms of a
+  conditional expression as two uses.
 * B003: detect replacements of ``os.environ`` in chained assignments,
   unpacking targets and annotated assignments with a value.
 
