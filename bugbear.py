@@ -3947,6 +3947,8 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b044(self, node: ast.Assert) -> None:
         test = node.test
+        while isinstance(test, ast.NamedExpr):
+            test = test.value
         if isinstance(test, ast.GeneratorExp):
             self.add_error("B044", node, "generator_expression", "`all()`")
         elif isinstance(test, ast.Lambda):
