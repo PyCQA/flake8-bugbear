@@ -280,7 +280,8 @@ code being tested is never executed due to a typo. Assert for a more
 specific exception (builtin or custom), or use ``assertRaisesRegex``
 (if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
-(e.g. ``with self.assertRaises(Exception) as ex:``).
+(e.g. ``with self.assertRaises(Exception) as ex:``). A tuple containing
+``Exception`` or ``BaseException`` is just as broad.
 
 .. code-block:: python
 
@@ -849,6 +850,8 @@ UNRELEASED
   ``else`` clause.
 * B003: detect replacements of ``os.environ`` in chained assignments,
   unpacking targets and annotated assignments with a value.
+* B017: check exception tuples passed to ``assertRaises`` and ``pytest.raises``
+  for ``Exception`` and ``BaseException``.
 
 26.12.17
 ~~~~~~~~

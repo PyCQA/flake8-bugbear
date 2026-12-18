@@ -73,6 +73,26 @@ class Foobar(unittest.TestCase):
         with raises(Exception, match="expected", check=None):
             raise ValueError("expected")
 
+    def exception_tuples(self, other_errors) -> None:
+        with self.assertRaises((ValueError, Exception)):  # B017: 8
+            something_else()
+        with pytest.raises((BaseException,)):  # B017: 8
+            something_else()
+        with raises((Exception, TypeError), match=None):  # B017: 8
+            something_else()
+        with pytest.raises((ValueError, *(Exception,))):  # B017: 8
+            something_else()
+        with pytest.raises((ValueError, TypeError)):
+            something_else()
+        with pytest.raises((ValueError, *other_errors)):
+            something_else()
+        with self.assertRaises((Exception,)) as ex:
+            something_else()
+        with pytest.raises((Exception,), match="expected"):
+            something_else()
+        with raises((Exception,), check=lambda exc: bool(exc.args)):
+            something_else()
+
     def non_context_manager_raises(self) -> None:
         self.assertRaises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)
         pytest.raises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)

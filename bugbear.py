@@ -2079,8 +2079,11 @@ class BugBearVisitor(ast.NodeVisitor):
             if not (
                 isinstance(item_context, ast.Call)
                 and len(item_context.args) == 1
-                and isinstance(item_context.args[0], ast.Name)
-                and item_context.args[0].id in {"Exception", "BaseException"}
+                and any(
+                    isinstance(exc, ast.Name)
+                    and exc.id in {"Exception", "BaseException"}
+                    for exc in _flatten_excepthandler(item_context.args[0])
+                )
                 and not item.optional_vars
             ):
                 continue
