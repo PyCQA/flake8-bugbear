@@ -847,6 +847,8 @@ UNRELEASED
 * B044: check the value of an assignment expression used as an assertion.
 * B007: do not report a loop control variable that is used in the loop's
   ``else`` clause.
+* B003: detect replacements of ``os.environ`` in chained assignments,
+  unpacking targets and annotated assignments with a value.
 
 26.12.17
 ~~~~~~~~
@@ -883,8 +885,6 @@ UNRELEASED
   ``itertools`` when a function's parameter or local variable rebinds that name.
 * B036: do not count re-raises in nested function or method bodies as re-raising
   the exception handled by the enclosing ``except`` clause.
-* B003: detect replacements of ``os.environ`` in chained assignments,
-  unpacking targets and annotated assignments with a value.
 * B048: catch boolean uses of ``find`` and ``rfind`` in match guards and in the
   branches of a conditional expression whose result is tested.
 * B046: detect mutable values in ``OrderedDict.fromkeys()`` when passed with
