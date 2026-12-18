@@ -867,6 +867,8 @@ UNRELEASED
   anchors the pattern at the start of the string (#132).
 * B017: check exception tuples passed to ``assertRaises`` and ``pytest.raises``
   for ``Exception`` and ``BaseException``.
+* Respect module-level rebindings of a name declared ``global`` in a function
+  or class body.
 
 26.12.17
 ~~~~~~~~
