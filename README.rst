@@ -844,6 +844,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B044: check the value of an assignment expression used as an assertion.
 * B007: do not report a loop control variable that is used in the loop's
   ``else`` clause.
 
