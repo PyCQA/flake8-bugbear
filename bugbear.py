@@ -376,7 +376,7 @@ def _is_identifier(arg: ast.expr) -> bool:
     if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
         return False
 
-    return re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", arg.value) is not None
+    return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", arg.value) is not None
 
 
 def _flatten_excepthandler(node: ast.expr | None) -> Iterator[ast.expr | None]:
@@ -1458,6 +1458,7 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b910(node)
         self.check_for_b911(node)
         self.check_for_b912(node)
+        self.check_for_b917(node)
         self.check_for_b048(node)
 
         # no need for copying, if used in nested calls it will be set to None
@@ -3442,6 +3443,13 @@ class BugBearVisitor(ast.NodeVisitor):
         if not _has_explicit_strict(node):
             self.add_error("B912", node)
 
+    def check_for_b917(self, node: ast.Call) -> None:
+        # `re.match` implicitly anchors the pattern at the start of the string,
+        # which often surprises people who meant `re.search`'s behaviour.
+        # Opinionated and off by default: select B917 to enable it.
+        if self._call_from_module(node.func, "re", {"match"}):
+            self.add_error("B917", node)
+
     def check_for_b913(self, node: ast.For) -> None:
         if not (
             isinstance(node.target, (ast.Tuple, ast.List))
@@ -5417,6 +5425,13 @@ error_codes = {
             "Consider `{}`, or use a non-constant name."
         )
     ),
+    "B917": Error(
+        message=(
+            "B917 `re.match` implicitly anchors the pattern at the start of the "
+            "string. Did you mean `re.search` (search anywhere) or `re.fullmatch` "
+            "(match the whole string)?"
+        )
+    ),
     "B950": Error(message="B950 line too long ({} > {} characters)"),
 }
 
@@ -5437,5 +5452,6 @@ disabled_by_default = [
     "B914",
     "B915",
     "B916",
+    "B917",
     "B950",
 ]
