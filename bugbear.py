@@ -3522,8 +3522,7 @@ class BugBearVisitor(ast.NodeVisitor):
             or not getattr(class_type, "_fields", None)
             # or can't contain any ast subnodes that could be visited
             # See https://docs.python.org/3/library/ast.html#abstract-grammar
-            or class_type.__name__
-            in (
+            or class_type.__name__ in (
                 "alias",
                 "Constant",
                 "Global",
@@ -3684,17 +3683,15 @@ class BugBearVisitor(ast.NodeVisitor):
                     format_specifier = re.sub(r"\.\d*", "", format_specifier)
 
                     # skip if any invalid characters in format spec
-                    invalid_characters = "".join(
-                        (
-                            "=",  # align character only valid for numerics
-                            "+- ",  # sign
-                            "0123456789",  # width digits
-                            "z",  # coerce negative zero floating point to positive
-                            "#",  # alternate form
-                            "_,",  # thousands grouping
-                            "bcdeEfFgGnoxX%",  # various number specifiers
-                        )
-                    )
+                    invalid_characters = "".join((
+                        "=",  # align character only valid for numerics
+                        "+- ",  # sign
+                        "0123456789",  # width digits
+                        "z",  # coerce negative zero floating point to positive
+                        "#",  # alternate form
+                        "_,",  # thousands grouping
+                        "bcdeEfFgGnoxX%",  # various number specifiers
+                    ))
                     if set(format_specifier).intersection(invalid_characters):
                         current_mark = variable = None
                         continue
@@ -3778,24 +3775,22 @@ class BugBearVisitor(ast.NodeVisitor):
             check(2, "maxsplit")
 
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
-        non_exception_bases = frozenset(
-            {
-                "object",
-                "ABC",
-                "AbstractContextManager",
-                "AbstractAsyncContextManager",
-                "ContextManager",
-                "AsyncContextManager",
-                "Protocol",
-                "TypedDict",
-                "NamedTuple",
-                "Enum",
-                "IntEnum",
-                "StrEnum",
-                "Flag",
-                "IntFlag",
-            }
-        )
+        non_exception_bases = frozenset({
+            "object",
+            "ABC",
+            "AbstractContextManager",
+            "AbstractAsyncContextManager",
+            "ContextManager",
+            "AsyncContextManager",
+            "Protocol",
+            "TypedDict",
+            "NamedTuple",
+            "Enum",
+            "IntEnum",
+            "StrEnum",
+            "Flag",
+            "IntFlag",
+        })
 
         def is_exception(s: str) -> bool:
             for ending in "Exception", "Error", "Warning", "ExceptionGroup":
