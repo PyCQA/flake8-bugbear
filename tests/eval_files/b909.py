@@ -639,3 +639,17 @@ for elem in some_list:
         some_list.append(elem)  # B909: 8
     if cond:
         break
+
+
+# The loop target can replace the iterable or its receiver before the body runs.
+for rows in rows:  # B020: 4
+    rows.clear()
+
+for _key, rows in rows.items():  # B020: 10
+    rows.clear()
+
+for owner in owner.rows:  # B020: 4
+    owner.rows.clear()
+
+for _key, _row in rows.items():
+    rows.clear()  # B909: 4
