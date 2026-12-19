@@ -36,7 +36,17 @@ col.OrderedDict.fromkeys(keys, [])  # B046: 31
 OD.fromkeys(keys, value=set())  # B046: 24
 OD().fromkeys(iterable=keys, value=[])  # B046: 35
 
+# Repeating or concatenating lists still creates just one list for all keys.
+dict.fromkeys(keys, [0] * width)  # B046: 20
+dict.fromkeys(keys, 0 * [None])  # B046: 20
+dict.fromkeys(keys, [0] * width + [1])  # B046: 20
+OrderedDict.fromkeys(keys, value=[x for x in xs] + [0])  # B046: 33
+
 # good
+dict.fromkeys(keys, (0,) * width)
+dict.fromkeys(keys, prefix + [0])
+dict.fromkeys(keys, [0] + suffix)
+other.fromkeys(keys, [0] * width)
 dict.fromkeys(keys)
 dict.fromkeys(keys, None)
 dict.fromkeys(keys, 0)

@@ -865,6 +865,8 @@ UNRELEASED
   calls to a shadowing parameter.
 * B915: detect shared rows built by repeating a list comprehension,
   a concatenation of lists or an already repeated list.
+* B046: detect lists built by repetition or concatenation in
+  ``dict.fromkeys()``, e.g. ``dict.fromkeys(keys, [0] * width)``.
 
 26.12.18
 ~~~~~~~~
