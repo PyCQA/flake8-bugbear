@@ -1283,26 +1283,106 @@ def _node_binds_local(node: ast.AST, local: str) -> bool:
     return isinstance(node, ast.MatchMapping) and node.rest == local
 
 
-def _body_shadow_state(
-    body: list[ast.stmt],
+def _walk_body_shadow_state(
+    body: Sequence[ast.stmt],
     source: str,
     name: str,
     local: str,
     source_modules: set[str],
-    initial: bool,
-    module_shadowed: bool = False,
+    shadowed: bool,
+    active_nodes: set[int] | None,
 ) -> bool:
-    scoped_nodes = [list(_scope_binding_nodes(stmt)) for stmt in body]
-    shadowed = (
-        module_shadowed
-        if any(
-            isinstance(node, ast.Global) and local in node.names
-            for nodes in scoped_nodes
-            for node in nodes
-        )
-        else initial
-    )
-    for nodes in scoped_nodes:
+    for stmt in body:
+        if active_nodes is not None and id(stmt) in active_nodes:
+            if isinstance(stmt, (ast.For, ast.AsyncFor)):
+                if local in names_from_assignments(stmt.target):
+                    shadowed = True
+                for branch in (stmt.body, stmt.orelse):
+                    if any(id(s) in active_nodes for s in branch):
+                        return _walk_body_shadow_state(
+                            branch,
+                            source,
+                            name,
+                            local,
+                            source_modules,
+                            shadowed,
+                            active_nodes,
+                        )
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                if any(
+                    item.optional_vars is not None
+                    and local in names_from_assignments(item.optional_vars)
+                    for item in stmt.items
+                ):
+                    shadowed = True
+                if any(id(s) in active_nodes for s in stmt.body):
+                    return _walk_body_shadow_state(
+                        stmt.body,
+                        source,
+                        name,
+                        local,
+                        source_modules,
+                        shadowed,
+                        active_nodes,
+                    )
+            elif isinstance(stmt, (ast.If, ast.While)):
+                for branch in (stmt.body, stmt.orelse):
+                    if any(id(s) in active_nodes for s in branch):
+                        return _walk_body_shadow_state(
+                            branch,
+                            source,
+                            name,
+                            local,
+                            source_modules,
+                            shadowed,
+                            active_nodes,
+                        )
+            elif isinstance(stmt, ast.Try) or (
+                hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)
+            ):
+                for branch in (stmt.body, stmt.orelse, stmt.finalbody):
+                    if any(id(s) in active_nodes for s in branch):
+                        return _walk_body_shadow_state(
+                            branch,
+                            source,
+                            name,
+                            local,
+                            source_modules,
+                            shadowed,
+                            active_nodes,
+                        )
+                for handler in stmt.handlers:
+                    if id(handler) in active_nodes:
+                        if handler.name == local:
+                            shadowed = True
+                        return _walk_body_shadow_state(
+                            handler.body,
+                            source,
+                            name,
+                            local,
+                            source_modules,
+                            shadowed,
+                            active_nodes,
+                        )
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                for case in stmt.cases:
+                    if id(case) in active_nodes:
+                        if any(
+                            _node_binds_local(n, local)
+                            for n in ast.walk(case.pattern)
+                        ):
+                            shadowed = True
+                        return _walk_body_shadow_state(
+                            case.body,
+                            source,
+                            name,
+                            local,
+                            source_modules,
+                            shadowed,
+                            active_nodes,
+                        )
+            return shadowed
+        nodes = list(_scope_binding_nodes(stmt))
         if any(
             _binds_from_source(node, source, name, source_modules, local)
             for node in nodes
@@ -1311,6 +1391,42 @@ def _body_shadow_state(
         elif any(_node_binds_local(node, local) for node in nodes):
             shadowed = True
     return shadowed
+
+
+def _body_has_binding(
+    body: list[ast.stmt],
+    source: str,
+    name: str,
+    local: str,
+    source_modules: set[str],
+) -> bool:
+    return any(
+        _binds_from_source(node, source, name, source_modules, local)
+        or _node_binds_local(node, local)
+        for stmt in body
+        for node in _scope_binding_nodes(stmt)
+    )
+
+
+def _body_shadow_state(
+    body: list[ast.stmt],
+    source: str,
+    name: str,
+    local: str,
+    source_modules: set[str],
+    initial: bool,
+    module_shadowed: bool = False,
+    active_nodes: set[int] | None = None,
+) -> bool:
+    has_global = any(
+        isinstance(node, ast.Global) and local in node.names
+        for stmt in body
+        for node in _scope_binding_nodes(stmt)
+    )
+    shadowed = module_shadowed if has_global else initial
+    return _walk_body_shadow_state(
+        body, source, name, local, source_modules, shadowed, active_nodes
+    )
 
 
 def _b915_mutable_element(node: ast.expr) -> bool:
@@ -1389,7 +1505,7 @@ class BugBearVisitor(ast.NodeVisitor):
     )
     # A whole-body scan depends on the scope and the incoming binding state,
     # not on the particular call that prompted the lookup.
-    _body_shadows: dict[tuple[ast.AST, str, str, str, bool, bool], bool] = field(
+    _body_shadows: dict[tuple[ast.AST, ast.stmt | None, str, str, str, bool, bool], bool] = field(
         factory=dict, init=False
     )
     # Names a module (itertools) is imported as in this module.
@@ -3163,7 +3279,12 @@ class BugBearVisitor(ast.NodeVisitor):
         return node.id in self._module_names[source]
 
     def _is_locally_shadowed(
-        self, source: str, name: str, local: str, shadowed: bool = False
+        self,
+        source: str,
+        name: str,
+        local: str,
+        shadowed: bool = False,
+        at: ast.AST | None = None,
     ) -> bool:
         """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``.
 
@@ -3197,7 +3318,32 @@ class BugBearVisitor(ast.NodeVisitor):
             if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
                 idx == last_idx and isinstance(scope, ast.ClassDef)
             ):
-                key = (scope, source, name, local, shadowed, module_shadowed)
+                active_nodes: set[int] | None = None
+                stop_stmt: ast.stmt | None = None
+                if idx == last_idx and _body_has_binding(
+                    scope.body, source, name, local, source_modules
+                ):
+                    for pos, stack_node in enumerate(self.node_stack):
+                        if stack_node is scope:
+                            tail = list(self.node_stack[pos + 1 :])
+                            if at is not None and (not tail or tail[-1] is not at):
+                                tail.append(at)
+                            if tail and any(s is tail[0] for s in scope.body):
+                                active_nodes = {id(n) for n in tail}
+                                for n in reversed(tail):
+                                    if isinstance(n, ast.stmt):
+                                        stop_stmt = n
+                                        break
+                            break
+                key = (
+                    scope,
+                    stop_stmt,
+                    source,
+                    name,
+                    local,
+                    shadowed,
+                    module_shadowed,
+                )
                 if key not in self._body_shadows:
                     self._body_shadows[key] = _body_shadow_state(
                         scope.body,
@@ -3207,6 +3353,7 @@ class BugBearVisitor(ast.NodeVisitor):
                         source_modules,
                         shadowed,
                         module_shadowed=module_shadowed,
+                        active_nodes=active_nodes,
                     )
                 shadowed = self._body_shadows[key]
         return shadowed
@@ -3736,6 +3883,7 @@ class BugBearVisitor(ast.NodeVisitor):
                             shadowed=not self._bare_name_is_from(
                                 "builtins", node.value.func.id, module_level=True
                             ),
+                            at=node,
                         )
                     )
                 )
