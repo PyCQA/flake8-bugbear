@@ -31,3 +31,12 @@ import test_as as test3
 test.strip("test")
 test2.strip("test")
 test3.strip("test")
+
+# Bytes methods also treat their argument as a set of individual bytes.
+data = b"report.txt"
+data.strip(b"test")  # B005: 0
+data.lstrip(b"www.")  # B005: 0
+data.rstrip(b".txt")  # B005: 0
+data.strip(b"\r\n")
+data.lstrip(b"x")
+data.rstrip(b"")
