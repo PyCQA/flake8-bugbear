@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B046: recognize imported mutable constructor aliases in ``dict.fromkeys()``
+  and ignore constructors shadowed by function parameters.
 * B040: don't count re-raising or logging the exception in a nested bare
   ``except:`` as using the outer exception.
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
