@@ -3339,6 +3339,7 @@ class BugBearVisitor(ast.NodeVisitor):
         for node_item in node.items:
             if self._is_assertRaises_like(node_item):
                 self.add_error("B908", node)
+                return
 
     def check_for_b025(self, node: ast.Try | ast.TryStar) -> None:
         seen: list[str] = []
