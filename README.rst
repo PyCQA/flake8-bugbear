@@ -856,6 +856,8 @@ UNRELEASED
 
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
   ``lstrip()`` and ``rstrip()``.
+* B039: recognize aliases of ``contextvars`` and ``ContextVar`` and ignore
+  calls to a shadowing parameter.
 
 26.12.18
 ~~~~~~~~

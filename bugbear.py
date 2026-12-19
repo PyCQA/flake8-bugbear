@@ -1860,14 +1860,11 @@ class BugBearVisitor(ast.NodeVisitor):
         self.errors.extend(visitor.errors)
 
     def check_for_b039(self, node: ast.Call) -> None:
-        if not (
-            (isinstance(node.func, ast.Name) and node.func.id == "ContextVar")
-            or (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "ContextVar"
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "contextvars"
+        if (
+            self._call_from_module(
+                node.func, "contextvars", {"ContextVar"}, unbound=True
             )
+            is None
         ):
             return
         # ContextVar only takes one kw currently, but better safe than sorry
@@ -2814,13 +2811,14 @@ class BugBearVisitor(ast.NodeVisitor):
         return shadowed
 
     def _call_from_module(
-        self, func: ast.expr, source: str, names: set[str]
+        self, func: ast.expr, source: str, names: set[str], *, unbound: bool = False
     ) -> str | None:
         """Name in ``names`` that ``func`` resolves to on ``source``, else ``None``.
 
         Matches ``<source>.<name>`` (including ``import <source> as ...``) and
         a bare ``<local>`` explicitly bound from ``<source>`` when neither a
         later module-level binding nor an enclosing scope replaces it.
+        With ``unbound``, also accept the original name without an import.
         """
         if isinstance(func, ast.Attribute) and self._is_module_name(func.value, source):
             return func.attr if func.attr in names else None
@@ -2829,7 +2827,7 @@ class BugBearVisitor(ast.NodeVisitor):
             if (
                 name in names
                 and self._bare_name_is_from(
-                    source, name, module_level=True, unbound=False, local=func.id
+                    source, name, module_level=True, unbound=unbound, local=func.id
                 )
                 and not self._is_locally_shadowed(source, name, func.id)
             ):
