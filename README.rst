@@ -858,6 +858,8 @@ UNRELEASED
   ``lstrip()`` and ``rstrip()``.
 * B039: recognize aliases of ``contextvars`` and ``ContextVar`` and ignore
   calls to a shadowing parameter.
+* B915: detect shared rows built by repeating a list comprehension,
+  a concatenation of lists or an already repeated list.
 
 26.12.18
 ~~~~~~~~
