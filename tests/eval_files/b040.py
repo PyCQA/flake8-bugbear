@@ -176,6 +176,26 @@ except Exception as e:  # error # B040: 0
     except ValueError as e:
         raise
 
+# A bare raise in a nested handler re-raises the inner exception.
+try:
+    load()
+except ValueError as exc:  # B040: 0
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except:  # B001: 4
+        raise
+
+# Explicit references to the outer exception still count.
+try:
+    load()
+except ValueError as exc:
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except:  # B001: 4
+        raise RuntimeError("recovery failed") from exc
+
 # questionable if this should error
 try:
     ...
@@ -249,6 +269,25 @@ import traceback
 from traceback import print_exc
 
 logger = logging.getLogger(__name__)
+
+try:
+    load()
+except ValueError as exc:  # B040: 0
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except:  # B001: 4
+        logger.exception("recovery failed")
+
+try:
+    load()
+except ValueError as exc:
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except:  # B001: 4
+        logger.exception("recovery failed")
+    raise
 
 try:
     ...

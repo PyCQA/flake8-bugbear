@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B040: don't count re-raising or logging the exception in a nested bare
+  ``except:`` as using the outer exception.
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
   ``lstrip()`` and ``rstrip()``.
 * B033: detect duplicate tuple literals in sets, including nested tuples.
