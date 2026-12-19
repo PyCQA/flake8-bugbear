@@ -856,6 +856,8 @@ UNRELEASED
 
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
   ``lstrip()`` and ``rstrip()``.
+* B908: report a multi-statement block only once when several assertions
+  share a ``with`` statement, e.g. ``pytest.warns`` and ``pytest.raises``.
 * B039: recognize aliases of ``contextvars`` and ``ContextVar`` and ignore
   calls to a shadowing parameter.
 

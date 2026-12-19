@@ -46,7 +46,19 @@ with warns(Warning): # B908: 0
     print("print before warning")
     warnings.warn("some warning", stacklevel=1)
 
+# Both assertions share a single block.
+with pytest.warns(DeprecationWarning), pytest.raises(ValueError):  # B908: 0
+    prepare()
+    deprecated_call()
+
+with open(path) as stream, pytest.raises(ValueError):  # B908: 0
+    stream.read()
+    parse(stream)
+
 # should not raise an error
+with pytest.warns(DeprecationWarning), pytest.raises(ValueError):
+    deprecated_call()
+
 with pytest.raises(TypeError):
     print("1" + 1)
 
