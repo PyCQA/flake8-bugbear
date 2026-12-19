@@ -4076,7 +4076,17 @@ class BugBearVisitor(ast.NodeVisitor):
             or isinstance(value, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp))
             or (
                 isinstance(value, ast.Call)
-                and ".".join(compose_call_path(value.func)) in B006_MUTABLE_CALLS
+                and (
+                    self._call_from_module(
+                        value.func, "builtins", {"dict", "list", "set"}, unbound=True
+                    )
+                    or self._call_from_module(
+                        value.func,
+                        "collections",
+                        {"Counter", "OrderedDict", "defaultdict", "deque"},
+                        unbound=True,
+                    )
+                )
             )
         ):
             self.add_error("B046", value)
