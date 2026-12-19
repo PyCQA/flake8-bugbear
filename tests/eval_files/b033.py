@@ -39,3 +39,14 @@ test = {-value, -value}
 test = {1 + 2, 3}
 test = {~1, ~1}
 test = {-"text", -"text"}
+
+# Only tuples made entirely of literals can be compared statically.
+test = {(0, 1), (1, 0), (0, 1)} # B033: 24, "(0, 1)"
+test = {
+    ("a", (-1, 0)),
+    ("a", (-1.0, False)), # B033: 4, "('a', (-1.0, False))"
+}
+test = {(), ()} # B033: 12, "()"
+test = {(value,), (value,)}
+test = {(f(),), (f(),)}
+test = {(*coords,), (*coords,)}

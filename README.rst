@@ -856,6 +856,7 @@ UNRELEASED
 
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
   ``lstrip()`` and ``rstrip()``.
+* B033: detect duplicate tuple literals in sets, including nested tuples.
 * B039: recognize aliases of ``contextvars`` and ``ContextVar`` and ignore
   calls to a shadowing parameter.
 

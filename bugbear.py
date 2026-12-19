@@ -3759,19 +3759,29 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B032", node)
 
     def check_for_b033(self, node: ast.Set) -> None:
-        seen = set()
-        for elt in node.elts:
+        unknown = object()
+
+        def literal_value(elt: ast.expr) -> Any:
             if isinstance(elt, ast.Constant):
-                value = elt.value
-            elif (
+                return elt.value
+            if (
                 isinstance(elt, ast.UnaryOp)
                 and isinstance(elt.op, (ast.UAdd, ast.USub))
                 and isinstance(elt.operand, ast.Constant)
                 and isinstance(elt.operand.value, (int, float, complex))
             ):
                 value = elt.operand.value
-                value = -value if isinstance(elt.op, ast.USub) else +value
-            else:
+                return -value if isinstance(elt.op, ast.USub) else +value
+            if isinstance(elt, ast.Tuple):
+                items = tuple(literal_value(item) for item in elt.elts)
+                if unknown not in items:
+                    return items
+            return unknown
+
+        seen = set()
+        for elt in node.elts:
+            value = literal_value(elt)
+            if value is unknown:
                 continue
             if value in seen:
                 # quote a signed number as written: `-1j`, not `(-0-1j)`
