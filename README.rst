@@ -854,6 +854,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B005: also flag repeated bytes in byte string arguments to ``strip()``,
+  ``lstrip()`` and ``rstrip()``.
+
 26.12.18
 ~~~~~~~~
 

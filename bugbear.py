@@ -1829,7 +1829,7 @@ class BugBearVisitor(ast.NodeVisitor):
             if (
                 len(node.args) != 1
                 or not isinstance(node.args[0], ast.Constant)
-                or not isinstance(node.args[0].value, str)
+                or not isinstance(node.args[0].value, (str, bytes))
             ):
                 return  # used arguments don't match the builtin strip
 
