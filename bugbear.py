@@ -1107,20 +1107,20 @@ def _b915_mutable_element(node: ast.expr) -> bool:
         return True
     if isinstance(node, ast.Tuple):
         return any(_b915_mutable_element(element) for element in node.elts)
-    return _b915_is_list(node)
+    return _is_list_expression(node)
 
 
-def _b915_is_list(node: ast.expr) -> bool:
+def _is_list_expression(node: ast.expr) -> bool:
     if isinstance(node, (ast.List, ast.ListComp)):
         return True
     if not isinstance(node, ast.BinOp):
         return False
     if isinstance(node.op, ast.Add):
         # An unknown operand could overload addition and return a non-list.
-        return _b915_is_list(node.left) and _b915_is_list(node.right)
+        return _is_list_expression(node.left) and _is_list_expression(node.right)
     # A repeated list is still mutable, including an empty one.
     return isinstance(node.op, ast.Mult) and (
-        _b915_is_list(node.left) or _b915_is_list(node.right)
+        _is_list_expression(node.left) or _is_list_expression(node.right)
     )
 
 
@@ -4071,12 +4071,13 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return
 
-        if isinstance(
-            value,
-            (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp),
-        ) or (
-            isinstance(value, ast.Call)
-            and ".".join(compose_call_path(value.func)) in B006_MUTABLE_CALLS
+        if (
+            _is_list_expression(value)
+            or isinstance(value, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp))
+            or (
+                isinstance(value, ast.Call)
+                and ".".join(compose_call_path(value.func)) in B006_MUTABLE_CALLS
+            )
         ):
             self.add_error("B046", value)
 
