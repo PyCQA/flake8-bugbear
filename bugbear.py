@@ -1470,7 +1470,7 @@ class BugBearVisitor(ast.NodeVisitor):
             self.check_for_b040_usage(node.args)
             self.check_for_b040_usage(node.keywords)
             if self.b040_caught_exception and _reports_handled_exception(node):
-                self.b040_caught_exception = None
+                self._b040_use_current_exception()
 
         self.generic_visit(node)
 
@@ -1658,7 +1658,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_Raise(self, node: ast.Raise) -> None:
         if node.exc is None:
-            self.b040_caught_exception = None
+            self._b040_use_current_exception()
         else:
             self.check_for_b040_usage(node.exc)
             self.check_for_b040_usage(node.cause)
@@ -2963,6 +2963,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 node
             ):
                 self.add_error("B035", node.key, node.key.id)
+
+    def _b040_use_current_exception(self) -> None:
+        if self.b040_caught_exception is None:
+            return
+        # A nested bare except leaves the outer name in scope, but a bare
+        # raise or logger.exception() refers to the innermost exception.
+        for context in reversed(self.contexts):
+            for node in reversed(context.stack):
+                if isinstance(node, ast.ExceptHandler):
+                    if node.name is not None:
+                        self.b040_caught_exception = None
+                    return
 
     def check_for_b040_add_note(self, node: ast.Attribute) -> bool:
         if (
