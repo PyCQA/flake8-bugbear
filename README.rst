@@ -854,6 +854,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B039: recognize aliases of ``contextvars`` and ``ContextVar`` and ignore
+  calls to a shadowing parameter.
+
 26.12.18
 ~~~~~~~~
 
