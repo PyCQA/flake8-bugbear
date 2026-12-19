@@ -1120,7 +1120,7 @@ def _b915_is_list(node: ast.expr) -> bool:
         return _b915_is_list(node.left) and _b915_is_list(node.right)
     # A repeated list is still mutable, including an empty one.
     return isinstance(node.op, ast.Mult) and (
-        isinstance(node.left, ast.List) or isinstance(node.right, ast.List)
+        _b915_is_list(node.left) or _b915_is_list(node.right)
     )
 
 

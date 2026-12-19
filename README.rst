@@ -859,6 +859,8 @@ UNRELEASED
 * B033: detect duplicate tuple literals in sets, including nested tuples.
 * B039: recognize aliases of ``contextvars`` and ``ContextVar`` and ignore
   calls to a shadowing parameter.
+* B915: detect shared rows built by repeating a list comprehension,
+  a concatenation of lists or an already repeated list.
 
 26.12.18
 ~~~~~~~~
