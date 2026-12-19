@@ -854,6 +854,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.18
+~~~~~~~~
+
 * B909: ignore mutations through a name that the loop target has rebound,
   including in loops over dictionary views.
 * B044: check the value of an assignment expression used as an assertion.
