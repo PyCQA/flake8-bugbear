@@ -921,12 +921,15 @@ def _module_binding_is_from(
     name: str,
     unbound: bool = False,
     local: str | None = None,
+    *,
+    before: ast.Name | None = None,
 ) -> bool:
     """Whether the last module-level binding of ``local`` is ``<source>.<name>``.
 
     ``local`` is ``name`` unless given, as for ``from <source> import <name> as
     <local>``.
 
+    With ``before``, ignore statements after that use of the name.
     Statements are taken in source order. A binding from ``<source>`` anywhere
     in a statement counts for that statement, so a ``try``/``except`` fallback
     for older Pythons still means ``<source>.<name>``. Function and class bodies
@@ -940,6 +943,12 @@ def _module_binding_is_from(
     is_from: bool | None = None
     for stmt in module.body:
         for node in _module_scope_nodes(stmt):
+            if (
+                before is not None
+                and isinstance(node, ast.stmt)
+                and (node.lineno, node.col_offset) > (before.lineno, before.col_offset)
+            ):
+                break
             if _binds_from_source(node, source, name, source_modules, local):
                 is_from = True
                 break
@@ -4084,6 +4093,21 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             self.add_error("B046", value)
 
+    def _b909_is_builtin(self, func: ast.Name) -> bool:
+        name = func.id
+        if len(self.contexts) == 1 and isinstance(
+            module := self.contexts[0].node, ast.Module
+        ):
+            return _module_binding_is_from(
+                module, "builtins", name, unbound=True, before=func
+            )
+        return not self._is_locally_shadowed(
+            "builtins",
+            name,
+            name,
+            shadowed=not self._bare_name_is_from("builtins", name, module_level=True),
+        )
+
     def check_for_b909(self, node: ast.For) -> None:
         iterable = node.iter
         # the loop variable holding a key of the iterable, if there is one
@@ -4138,7 +4162,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
         # An unpacked key can be rebuilt in an index, but not in a slice.
         checker = B909Checker(
-            name, key, check_subscript_assignments=check_subscript_assignments
+            name,
+            key,
+            is_builtin=self._b909_is_builtin,
+            check_subscript_assignments=check_subscript_assignments,
         )
         checker.visit(node.body)
         for mutation in itertools.chain.from_iterable(
@@ -4236,9 +4263,15 @@ class B909Checker(ast.NodeVisitor):
     )
 
     def __init__(
-        self, name: str, key: str | None, *, check_subscript_assignments: bool = True
+        self,
+        name: str,
+        key: str | None,
+        *,
+        is_builtin: Callable[[ast.Name], bool],
+        check_subscript_assignments: bool = True,
     ) -> None:
         self.name = name
+        self.is_builtin = is_builtin
         # Assigning to an existing key doesn't change the dictionary's size.
         self.key = key
         self.check_subscript_assignments = check_subscript_assignments
@@ -4264,17 +4297,17 @@ class B909Checker(ast.NodeVisitor):
             self.mutations[self._conditional_block].append(node)
 
     def _rebinds_iterable(self, targets: list[ast.expr], value: ast.expr) -> bool:
+        if not any(_to_name_str(target) == self.name for target in targets):
+            return False
         # only a new container is known not to be the iterable itself
-        new_container = isinstance(
+        return isinstance(
             value,
             (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp),
         ) or (
             isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
             and value.func.id in ("list", "dict", "set", "sorted")
-        )
-        return new_container and any(
-            _to_name_str(target) == self.name for target in targets
+            and self.is_builtin(value.func)
         )
 
     def generic_visit(self, node: ast.AST) -> None:
