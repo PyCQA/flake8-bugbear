@@ -3458,6 +3458,7 @@ class BugBearVisitor(ast.NodeVisitor):
             isinstance(node.func, ast.Name)
             and node.func.id == "zip"
             and self._bare_name_is_from("builtins", "zip", module_level=True)
+            and not self._is_locally_shadowed("builtins", "zip", "zip")
         ):
             return
         for arg in node.args:
@@ -3476,6 +3477,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and node.func.id == "map"
             and len(node.args) > 2
             and self._bare_name_is_from("builtins", "map", module_level=True)
+            and not self._is_locally_shadowed("builtins", "map", "map")
         ):
             return
         if not _has_explicit_strict(node):
@@ -3495,6 +3497,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and isinstance(node.iter.func, ast.Name)
             and node.iter.func.id == "zip"
             and self._bare_name_is_from("builtins", "zip", module_level=True)
+            and not self._is_locally_shadowed("builtins", "zip", "zip")
         ):
             return
 
