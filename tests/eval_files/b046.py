@@ -75,3 +75,20 @@ def custom_mapping(dict, D, OrderedDict):
     dict.fromkeys(keys, [])
     D.fromkeys(keys, [])
     OrderedDict.fromkeys(keys, [])
+
+
+# Import aliases still construct the same mutable default.
+dict.fromkeys(keys, D())  # B046: 20
+dict.fromkeys(keys, bi.list())  # B046: 20
+dict.fromkeys(keys, col.deque())  # B046: 20
+dict.fromkeys(keys, OD())  # B046: 20
+dict.fromkeys(keys, bi.tuple())
+dict.fromkeys(keys, other.list())
+
+
+def immutable_factory(list):
+    return dict.fromkeys(keys, list())
+
+
+def shadowed_collections_factory(OD):
+    return dict.fromkeys(keys, OD())
