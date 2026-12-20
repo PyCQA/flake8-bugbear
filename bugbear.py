@@ -55,6 +55,29 @@ FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "str",
     "tuple",
 )
+B042_EXCEPTION_SUFFIXES = ("Exception", "Error", "Warning", "ExceptionGroup")
+B042_NON_EXCEPTION_BASES = frozenset({
+    "object",
+    "ABC",
+    "AbstractContextManager",
+    "AbstractAsyncContextManager",
+    "ContextManager",
+    "AsyncContextManager",
+    "Protocol",
+    "TypedDict",
+    "NamedTuple",
+    "Enum",
+    "IntEnum",
+    "StrEnum",
+    "Flag",
+    "IntFlag",
+})
+BUILTIN_EXCEPTION_NAMES = frozenset(
+    name
+    for name in dir(builtins)
+    if isinstance(getattr(builtins, name), type)
+    and issubclass(getattr(builtins, name), BaseException)
+)
 # Arithmetic operators whose result is all a statement like `a * b` produces.
 # Shifts, bitwise operators and `@` are left out: libraries overload them for
 # their side effects, such as Airflow's `task1 >> task2`.
@@ -494,6 +517,100 @@ def _assignment_name_nodes(assign_target: ast.expr) -> Iterator[ast.Name]:
 def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
     for name in _assignment_name_nodes(assign_target):
         yield name.id
+
+
+def _scope_header_nodes(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda,
+) -> Iterator[ast.AST]:
+    """Parts of a nested scope evaluated in the enclosing scope.
+
+    Decorators, defaults, annotations and bases run where the ``def`` or
+    ``class`` statement appears, so a walrus there binds in that scope,
+    unlike anything in the body.
+    """
+    if isinstance(node, ast.Lambda):
+        yield from node.args.defaults
+        yield from (d for d in node.args.kw_defaults if d is not None)
+        return
+    yield from node.decorator_list
+    yield from getattr(node, "type_params", [])
+    if isinstance(node, ast.ClassDef):
+        yield from node.bases
+        yield from (keyword.value for keyword in node.keywords)
+        return
+    args = node.args
+    yield from args.defaults
+    yield from (d for d in args.kw_defaults if d is not None)
+    params = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.vararg is not None:
+        params.append(args.vararg)
+    if args.kwarg is not None:
+        params.append(args.kwarg)
+    yield from (p.annotation for p in params if p.annotation is not None)
+    if node.returns is not None:
+        yield node.returns
+
+
+def _comprehension_nodes(
+    node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp,
+) -> Iterator[ast.AST]:
+    """Comprehension parts evaluated in (or binding in) the enclosing scope.
+
+    Targets are local to the comprehension, but a walrus anywhere else in
+    it binds in the enclosing scope.
+    """
+    if isinstance(node, ast.DictComp):
+        if node.key is not None:
+            yield node.key
+        if node.value is not None:
+            yield node.value
+    else:
+        yield node.elt
+    for generator in node.generators:
+        yield generator.iter
+        yield from generator.ifs
+
+
+def _directly_bound_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.ExceptHandler):
+        return node.name
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return node.id
+    if isinstance(node, (ast.MatchAs, ast.MatchStar)):
+        return node.name
+    if isinstance(node, ast.MatchMapping):
+        return node.rest
+    return None
+
+
+def _module_bound_names(stmt: ast.stmt) -> Iterator[str]:
+    """Names a module-level statement binds, without entering nested scopes."""
+    stack: list[ast.AST] = [stmt]
+    while stack:
+        node = stack.pop()
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
+            # Also for the top-level statement itself: yield just its name
+            # and whatever its header binds, never walk the body, where
+            # assignments are local to the nested scope.
+            if not isinstance(node, ast.Lambda):
+                yield node.name
+            stack.extend(_scope_header_nodes(node))
+            continue
+        if isinstance(
+            node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+        ):
+            stack.extend(_comprehension_nodes(node))
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                yield alias.asname or alias.name.partition(".")[0]
+            continue
+        name = _directly_bound_name(node)
+        if name:
+            yield name
+        stack.extend(ast.iter_child_nodes(node))
 
 
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
@@ -1193,6 +1310,12 @@ class BugBearVisitor(ast.NodeVisitor):
     # Names imported from a module (itertools) under another name, to the
     # imported name.
     _from_import_aliases: dict[str, dict[str, str]] = field(factory=dict, init=False)
+    # Module-level class definitions by name for B042 inheritance checks.
+    # ``None`` marks a name bound more than once, or by something other than
+    # a single class definition, so its bases cannot be trusted.
+    _module_classes: dict[str, ast.ClassDef | None] | None = field(
+        default=None, init=False
+    )
 
     # set to "*" when inside a try/except*, for correctly printing errors
     in_trystar: str = field(default="")
@@ -3824,54 +3947,87 @@ class BugBearVisitor(ast.NodeVisitor):
         elif name == "split":
             check(2, "maxsplit")
 
-    def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
-        non_exception_bases = frozenset({
-            "object",
-            "ABC",
-            "AbstractContextManager",
-            "AbstractAsyncContextManager",
-            "ContextManager",
-            "AsyncContextManager",
-            "Protocol",
-            "TypedDict",
-            "NamedTuple",
-            "Enum",
-            "IntEnum",
-            "StrEnum",
-            "Flag",
-            "IntFlag",
-        })
+    def _module_class_defs(self) -> dict[str, ast.ClassDef | None]:
+        if self._module_classes is None:
+            classes: dict[str, ast.ClassDef | None] = {}
+            module = self.contexts[0].node if self.contexts else None
+            if isinstance(module, ast.Module):
+                for stmt in module.body:
+                    if isinstance(stmt, ast.ClassDef):
+                        # A walrus in the decorators or bases binds at
+                        # module level before the class name itself does.
+                        for name in _module_bound_names(stmt):
+                            if name != stmt.name:
+                                classes[name] = None
+                        classes[stmt.name] = stmt if stmt.name not in classes else None
+                    else:
+                        for name in _module_bound_names(stmt):
+                            if name in classes:
+                                classes[name] = None
+                            else:
+                                classes.setdefault(name, None)
+            self._module_classes = classes
+        return self._module_classes
 
-        def is_exception(s: str) -> bool:
-            for ending in "Exception", "Error", "Warning", "ExceptionGroup":
-                if s.endswith(ending):
-                    return True
+    def _b042_base_kind(
+        self, base: ast.expr, seen: frozenset[str] = frozenset()
+    ) -> bool | None:
+        """Whether ``base`` is an exception class: True, False, or unknown.
+
+        Builtin exceptions are recognised however they are spelled, as long
+        as they are not shadowed, including the ones whose names do not end
+        in ``Exception``/``Error``/``Warning``/``ExceptionGroup``, such as
+        ``KeyboardInterrupt`` and ``SystemExit``. A base defined in this
+        module is resolved through its own bases. Anything else falls back
+        to the name heuristic, with known non-exception bases returning
+        False.
+        """
+        if isinstance(base, ast.Subscript):
+            # A parameterized generic base is not an exception class unless
+            # the generic itself is one, as in `MyError[int]`.
+            return self._b042_base_kind(base.value, seen) is True
+        if self._call_from_module(
+            base, "builtins", set(BUILTIN_EXCEPTION_NAMES), unbound=True
+        ):
+            return True
+        if isinstance(base, ast.Name) and base.id not in seen:
+            local = self._module_class_defs().get(base.id)
+            if local is not None and not self._is_locally_shadowed(
+                "builtins", base.id, base.id
+            ):
+                return self._b042_class_kind(local, seen | {base.id})
+        name = _dotted_name(base)
+        if name is None:
+            return None
+        leaf = name.rpartition(".")[2]
+        if leaf.endswith(B042_EXCEPTION_SUFFIXES):
+            return True
+        if leaf in B042_NON_EXCEPTION_BASES:
             return False
+        return None
 
-        def is_non_exception_base(base: ast.expr) -> bool:
-            if isinstance(base, ast.Subscript):
-                return True
-            name = _dotted_name(base)
-            return name is not None and (
-                name == "builtins.object"
-                or name.rpartition(".")[2] in non_exception_bases
-            )
+    def _b042_class_kind(
+        self, node: ast.ClassDef, seen: frozenset[str] = frozenset()
+    ) -> bool | None:
+        """Whether ``node`` is an exception class: True, False, or unknown."""
+        kinds = [self._b042_base_kind(base, seen) for base in node.bases]
+        if any(kind is True for kind in kinds):
+            return True
+        if all(kind is False for kind in kinds):
+            # No bases at all, or only bases known not to be exceptions,
+            # such as `object`, `Enum`, or a plain class from this module.
+            return False
+        # Unknown bases: keep the historical heuristic that a class named
+        # like an exception, inheriting from something concrete, is one.
+        if node.name.endswith(B042_EXCEPTION_SUFFIXES) and any(
+            kind is not False for kind in kinds
+        ):
+            return True
+        return None
 
-        # A class must inherit from a super class to be an exception, and we also
-        # require the class name or any of the base names to look like an exception name.
-        # Parameterized generics and known non-exception base classes such as `object`,
-        # `AbstractContextManager`, `Protocol`, `Enum`, or `ABC` do not count as an
-        # exception superclass unless their own name looks like an exception name.
-        concrete_bases = [b for b in node.bases if not is_non_exception_base(b)]
-        if not (is_exception(node.name) and concrete_bases):
-            for base in node.bases:
-                if isinstance(base, ast.Subscript):
-                    base = base.value
-                name = _dotted_name(base)
-                if name is not None and is_exception(name.rpartition(".")[2]):
-                    break
-            else:
-                return
+    def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
+        if self._b042_class_kind(node) is not True:
+            return
 
         # if the user defines __str__ + a pickle dunder they're probably in the clear.
         has_pickle_dunder = False
@@ -3931,21 +4087,15 @@ class BugBearVisitor(ast.NodeVisitor):
             # Small risk of false alarm if the user does something weird.
             positional = fun.args.posonlyargs + fun.args.args
             self_name = positional[0].arg if positional else None
-            # Only a base that looks like an exception class sets `args`, so a
+            # Only a base that is an exception class sets `args`, so a
             # mixin's __init__ doesn't count even if it gets the same arguments.
             # A builtin exception may be written as `builtins.KeyboardInterrupt`,
             # but `other.KeyboardInterrupt` isn't the builtin one.
             base_names = {
                 name
-                for name in map(_dotted_name, node.bases)
-                if name is not None
-                and (
-                    is_exception(name.rpartition(".")[2])
-                    or _typesafe_issubclass(
-                        getattr(builtins, name.removeprefix("builtins."), type),
-                        BaseException,
-                    )
-                )
+                for base in node.bases
+                if (name := _dotted_name(base)) is not None
+                and self._b042_base_kind(base) is True
             }
             for b in fun.body:
                 if not (

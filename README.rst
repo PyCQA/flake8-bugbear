@@ -548,6 +548,7 @@ If you define `__init__` yourself without passing all arguments to `super().__in
 `BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
+Exception classes are recognised by resolving builtin and same-module bases where possible, falling back to names ending in ``Exception``, ``Error``, ``Warning``, or ``ExceptionGroup`` for bases from other modules.
 
 .. _B043:
 
@@ -854,6 +855,11 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B042: resolve exception inheritance where it can be known statically.
+  Builtin exceptions whose names don't look like exceptions, such as
+  ``KeyboardInterrupt`` and ``SystemExit``, and bases defined in the same
+  module are now recognised, and a class inheriting only from a plain
+  same-module class is no longer treated as an exception. Fixes #538.
 * B909: keep checking for mutations when a shadowed ``list``, ``dict``,
   ``set`` or ``sorted`` may return the original iterable.
 * B007: don't flag names used to assign to attributes or subscripts in
