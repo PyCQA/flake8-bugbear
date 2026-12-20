@@ -95,8 +95,10 @@ class MyExceptionGroup(Anything):
 class MyWarning(Anything):
     def __init__(self, x): ...  # B042: 4
 
+# Anything inherits from ValueError, so this is an exception class too,
+# even though neither name looks like one
 class ExceptionHandler(Anything):
-    def __init__(self, x): ...  # safe
+    def __init__(self, x): ...  # B042: 4
 
 class FooException: # safe, doesn't inherit from anything
     def __init__(self, x): ...
@@ -388,3 +390,64 @@ class RealAbstractError(abc.ABC, Exception):
 
     @abc.abstractmethod
     def handle(self): ...
+
+
+# Builtin exceptions whose names don't look like exceptions are still
+# exceptions, however they are spelled, unless shadowed.
+from builtins import KeyboardInterrupt as Interrupt
+
+
+class Handler(KeyboardInterrupt):
+    def __init__(self, msg): ...  # B042: 4
+class ExitHandler(builtins.SystemExit):
+    def __init__(self, msg): ...  # B042: 4
+class StopHandler(StopIteration):
+    def __init__(self, msg): ...  # B042: 4
+class AsyncStopHandler(StopAsyncIteration):
+    def __init__(self, msg): ...  # B042: 4
+class GeneratorHandler(GeneratorExit):
+    def __init__(self, msg): ...  # B042: 4
+class AliasHandler(Interrupt):
+    def __init__(self, msg): ...  # B042: 4
+class ForwardingHandler(KeyboardInterrupt):
+    def __init__(self, msg):
+        KeyboardInterrupt.__init__(self, msg)
+class ForwardingAliasHandler(Interrupt):
+    def __init__(self, msg):
+        Interrupt.__init__(self, msg)
+
+
+def shadowed_builtin(KeyboardInterrupt):
+    class Handler(KeyboardInterrupt):  # safe, the parameter shadows the builtin
+        def __init__(self, msg): ...
+
+
+# Bases defined in this module are resolved through their own bases, even
+# when neither name looks like an exception.
+class BaseFailure(Exception): ...
+class NotFound(BaseFailure):
+    def __init__(self, msg): ...  # B042: 4
+class DeepNotFound(NotFound):
+    def __init__(self, msg): ...  # B042: 4
+class ForwardingNotFound(BaseFailure):
+    def __init__(self, msg):
+        BaseFailure.__init__(self, msg)
+
+
+class Manager: ...
+class FailOnException(Manager):  # safe, Manager is not an exception
+    def __init__(self, x): ...
+class PlainError: ...
+class SubManager(PlainError):  # safe, PlainError is not an exception either
+    def __init__(self, x): ...
+
+
+# A redefined or cyclic base cannot be trusted, so fall back to names.
+class RedefinedBase(Exception): ...
+class RedefinedBase: ...
+class UsesRedefined(RedefinedBase):  # safe, RedefinedBase may not be an exception
+    def __init__(self, msg): ...
+class CyclicA(CyclicB): ...
+class CyclicB(CyclicA): ...
+class UsesCyclic(CyclicA):  # safe, and must not hang
+    def __init__(self, msg): ...
