@@ -4147,24 +4147,15 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B909", mutation)
 
     def check_for_b910(self, node: ast.Call) -> None:
-        func = node.func
-        is_defaultdict = (
-            isinstance(func, ast.Name)
-            and self._imported_name("collections", func.id) == "defaultdict"
-            and self._bare_name_is_from(
-                "collections", "defaultdict", module_level=True, local=func.id
-            )
-        ) or (
-            isinstance(func, ast.Attribute)
-            and func.attr == "defaultdict"
-            and self._is_module_name(func.value, "collections")
-        )
         if (
-            is_defaultdict
-            and node.args
+            node.args
             and isinstance(node.args[0], ast.Name)
             and node.args[0].id == "int"
+            and self._call_from_module(
+                node.func, "collections", {"defaultdict"}, unbound=True
+            )
             and self._bare_name_is_from("builtins", "int", module_level=True)
+            and not self._is_locally_shadowed("builtins", "int", "int")
         ):
             self.add_error("B910", node)
 

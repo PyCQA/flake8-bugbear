@@ -860,6 +860,8 @@ UNRELEASED
   ``raises`` when a function parameter shadows it.
 * B905, B912, B913: skip calls to ``zip`` or ``map`` when a parameter or local
   binding replaces the builtin.
+* B910: skip ``defaultdict(int)`` when a parameter or local binding shadows
+  the constructor or the factory.
 * B040: don't count re-raising or logging the exception in a nested bare
   ``except:`` as using the outer exception.
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
