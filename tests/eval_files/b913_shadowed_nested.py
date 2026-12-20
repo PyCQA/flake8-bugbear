@@ -22,3 +22,8 @@ class Archive:
 
 for left, _ in zip("ab", "cd"):  # B913: 10 # B905: 15
     print(left)
+
+
+def pairs(zip):
+    for left, _ in zip("ab", "cd"):
+        print(left)

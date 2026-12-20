@@ -20,3 +20,8 @@ class Pool:
 
 
 _ = map(max, "a", "bc")  # B912: 4
+
+
+def combine(pool):
+    map = pool.map
+    return map(max, "a", "bc")
