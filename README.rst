@@ -860,7 +860,6 @@ UNRELEASED
   ``KeyboardInterrupt`` and ``SystemExit``, and bases defined in the same
   module are now recognised, and a class inheriting only from a plain
   same-module class is no longer treated as an exception. Fixes #538.
-
 * B909: keep checking for mutations when a shadowed ``list``, ``dict``,
   ``set`` or ``sorted`` may return the original iterable.
 * B007: don't flag names used to assign to attributes or subscripts in

@@ -519,25 +519,95 @@ def names_from_assignments(assign_target: ast.expr) -> Iterator[str]:
         yield name.id
 
 
+def _scope_header_nodes(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda,
+) -> Iterator[ast.AST]:
+    """Parts of a nested scope evaluated in the enclosing scope.
+
+    Decorators, defaults, annotations and bases run where the ``def`` or
+    ``class`` statement appears, so a walrus there binds in that scope,
+    unlike anything in the body.
+    """
+    if isinstance(node, ast.Lambda):
+        yield from node.args.defaults
+        yield from (d for d in node.args.kw_defaults if d is not None)
+        return
+    yield from node.decorator_list
+    yield from getattr(node, "type_params", [])
+    if isinstance(node, ast.ClassDef):
+        yield from node.bases
+        yield from (keyword.value for keyword in node.keywords)
+        return
+    args = node.args
+    yield from args.defaults
+    yield from (d for d in args.kw_defaults if d is not None)
+    params = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.vararg is not None:
+        params.append(args.vararg)
+    if args.kwarg is not None:
+        params.append(args.kwarg)
+    yield from (p.annotation for p in params if p.annotation is not None)
+    if node.returns is not None:
+        yield node.returns
+
+
+def _comprehension_nodes(
+    node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp,
+) -> Iterator[ast.AST]:
+    """Comprehension parts evaluated in (or binding in) the enclosing scope.
+
+    Targets are local to the comprehension, but a walrus anywhere else in
+    it binds in the enclosing scope.
+    """
+    if isinstance(node, ast.DictComp):
+        yield node.key
+        yield node.value
+    else:
+        yield node.elt
+    for generator in node.generators:
+        yield generator.iter
+        yield from generator.ifs
+
+
+def _directly_bound_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.ExceptHandler):
+        return node.name
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return node.id
+    if isinstance(node, (ast.MatchAs, ast.MatchStar)):
+        return node.name
+    if isinstance(node, ast.MatchMapping):
+        return node.rest
+    return None
+
+
 def _module_bound_names(stmt: ast.stmt) -> Iterator[str]:
     """Names a module-level statement binds, without entering nested scopes."""
     stack: list[ast.AST] = [stmt]
     while stack:
         node = stack.pop()
-        if node is not stmt and isinstance(
+        if isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
         ):
+            # Also for the top-level statement itself: yield just its name
+            # and whatever its header binds, never walk the body, where
+            # assignments are local to the nested scope.
             if not isinstance(node, ast.Lambda):
                 yield node.name
+            stack.extend(_scope_header_nodes(node))
+            continue
+        if isinstance(
+            node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+        ):
+            stack.extend(_comprehension_nodes(node))
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
                 yield alias.asname or alias.name.partition(".")[0]
             continue
-        if isinstance(node, ast.ExceptHandler) and node.name:
-            yield node.name
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            yield node.id
+        name = _directly_bound_name(node)
+        if name:
+            yield name
         stack.extend(ast.iter_child_nodes(node))
 
 
@@ -3882,6 +3952,11 @@ class BugBearVisitor(ast.NodeVisitor):
             if isinstance(module, ast.Module):
                 for stmt in module.body:
                     if isinstance(stmt, ast.ClassDef):
+                        # A walrus in the decorators or bases binds at
+                        # module level before the class name itself does.
+                        for name in _module_bound_names(stmt):
+                            if name != stmt.name:
+                                classes[name] = None
                         classes[stmt.name] = stmt if stmt.name not in classes else None
                     else:
                         for name in _module_bound_names(stmt):
