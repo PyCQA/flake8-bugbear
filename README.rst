@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: keep checking for mutations when a shadowed ``list``, ``dict``,
+  ``set`` or ``sorted`` may return the original iterable.
 * B007: don't flag names used to assign to attributes or subscripts in
   loop targets, e.g. ``for row[key] in values:``.
 * B046: recognize imported mutable constructor aliases in ``dict.fromkeys()``
