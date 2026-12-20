@@ -480,3 +480,12 @@ class CompBase(Exception): ...
 _ = [x for CompBase in ()]
 class CompNotFound(CompBase):
     def __init__(self, msg): ...  # B042: 4
+
+
+# A module-level match capture pattern rebinds the name.
+class MatchBase(Exception): ...
+match None:
+    case MatchBase:
+        pass
+class UsesMatchBase(MatchBase):  # safe, MatchBase was rebound
+    def __init__(self, msg): ...

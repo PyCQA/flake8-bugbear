@@ -560,7 +560,8 @@ def _comprehension_nodes(
     it binds in the enclosing scope.
     """
     if isinstance(node, ast.DictComp):
-        yield node.key
+        if node.key is not None:
+            yield node.key
         yield node.value
     else:
         yield node.elt
