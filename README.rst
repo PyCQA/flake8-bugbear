@@ -856,6 +856,8 @@ UNRELEASED
 
 * B046: recognize imported mutable constructor aliases in ``dict.fromkeys()``
   and ignore constructors shadowed by function parameters.
+* B017: recognize aliases of ``pytest.raises`` and ignore a directly imported
+  ``raises`` when a function parameter shadows it.
 * B040: don't count re-raising or logging the exception in a nested bare
   ``except:`` as using the outer exception.
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,

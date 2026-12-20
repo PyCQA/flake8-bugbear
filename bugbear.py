@@ -2094,17 +2094,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B017", node)
                 return
 
-            is_pytest_raises = (
-                isinstance(func, ast.Attribute)
-                and func.attr == "raises"
-                and isinstance(func.value, ast.Name)
-                and func.value.id == "pytest"
-            ) or (
-                isinstance(func, ast.Name)
-                and func.id == "raises"
-                and isinstance(func.ctx, ast.Load)
-                and "pytest.raises" in self._b005_imports
-            )
+            is_pytest_raises = self._call_from_module(func, "pytest", {"raises"})
             if is_pytest_raises and not any(
                 kw.arg in {"match", "check"}
                 and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
