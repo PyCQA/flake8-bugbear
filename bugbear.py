@@ -562,7 +562,8 @@ def _comprehension_nodes(
     if isinstance(node, ast.DictComp):
         if node.key is not None:
             yield node.key
-        yield node.value
+        if node.value is not None:
+            yield node.value
     else:
         yield node.elt
     for generator in node.generators:
