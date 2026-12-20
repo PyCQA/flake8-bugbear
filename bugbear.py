@@ -1860,10 +1860,9 @@ class BugBearVisitor(ast.NodeVisitor):
         self.errors.extend(visitor.errors)
 
     def check_for_b039(self, node: ast.Call) -> None:
+        func = node.func.value if isinstance(node.func, ast.Subscript) else node.func
         if (
-            self._call_from_module(
-                node.func, "contextvars", {"ContextVar"}, unbound=True
-            )
+            self._call_from_module(func, "contextvars", {"ContextVar"}, unbound=True)
             is None
         ):
             return
