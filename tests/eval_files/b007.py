@@ -365,3 +365,20 @@ async def async_for_else(xs):
         pass
     else:
         print(i)
+
+
+# Attribute and subscript assignments don't bind their base or index names.
+def store_values(state, key, rows):
+    for state.value in rows:
+        pass
+
+    for state[key] in rows:
+        pass
+
+    for unused, [state[key], *rest] in rows:  # B007: 8, "unused"
+        print(rest)
+
+
+async def store_async(state, rows):
+    async for state.value in rows:
+        pass

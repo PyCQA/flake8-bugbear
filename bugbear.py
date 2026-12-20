@@ -1883,7 +1883,8 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b007(self, node: ast.For | ast.AsyncFor) -> None:
         targets = NameFinder()
-        targets.visit(node.target)
+        for name_node in _assignment_name_nodes(node.target):
+            targets.visit(name_node)
         ctrl_names = set(filter(lambda s: not s.startswith("_"), targets.names))
         body = NameFinder()
         for expr in node.body + node.orelse:

@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B007: don't flag names used to assign to attributes or subscripts in
+  loop targets, e.g. ``for row[key] in values:``.
 * B046: recognize imported mutable constructor aliases in ``dict.fromkeys()``
   and ignore constructors shadowed by function parameters.
 * B017: recognize aliases of ``pytest.raises`` and ignore a directly imported
