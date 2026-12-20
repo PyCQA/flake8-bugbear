@@ -23,7 +23,15 @@ Var("cv", default=dict())  # B039: 18
 Var("cv", default=())
 other.ContextVar("cv", default=[])
 
+ContextVar[list[str]]("items", default=[])  # B039: 39
+cv.ContextVar[dict[str, int]]("counts", default={})  # B039: 48
+Var[set[int]]("ids", default=set())  # B039: 29
+ContextVar[tuple]("items", default=())
+cv.ContextVar[list[str]]("items")
+other.ContextVar[list[str]]("items", default=[])
+
 
 def shadowed(ContextVar, Var):
     ContextVar("cv", default=[])
     Var("cv", default={})
+    Var[list[str]]("items", default=[])
