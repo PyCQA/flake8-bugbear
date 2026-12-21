@@ -3441,31 +3441,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B022", node)
                 return
 
-    @staticmethod
-    def _is_assertRaises_like(node: ast.withitem) -> bool:
-        if not (
-            isinstance(node, ast.withitem)
-            and isinstance(node.context_expr, ast.Call)
-            and isinstance(node.context_expr.func, (ast.Attribute, ast.Name))
-        ):
+    def _is_assertRaises_like(self, node: ast.withitem) -> bool:
+        if not isinstance(node.context_expr, ast.Call):
             return False
-        if isinstance(node.context_expr.func, ast.Name):
-            # "with raises"
-            return node.context_expr.func.id in B908_pytest_functions
-        elif isinstance(node.context_expr.func, ast.Attribute) and isinstance(
-            node.context_expr.func.value, ast.Name
-        ):
-            return (
-                # "with pytest.raises"
-                node.context_expr.func.value.id == "pytest"
-                and node.context_expr.func.attr in B908_pytest_functions
-            ) or (
-                # "with self.assertRaises"
-                node.context_expr.func.value.id == "self"
-                and node.context_expr.func.attr in B908_unittest_methods
-            )
-        else:
-            return False
+        func = node.context_expr.func
+        if self._call_from_module(func, "pytest", B908_pytest_functions, unbound=True):
+            return True
+        return (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "self"
+            and func.attr in B908_unittest_methods
+        )
 
     def check_for_b908(self, node: ast.With) -> None:
         if len(node.body) < 2:
