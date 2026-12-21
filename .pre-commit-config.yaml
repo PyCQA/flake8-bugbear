@@ -3,7 +3,7 @@ ci:
 
 repos:
   - repo: https://github.com/pycqa/isort
-    rev: 10.0.0b3
+    rev: 10.0.0b4
     hooks:
       - id: isort
 
