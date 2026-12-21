@@ -3892,17 +3892,12 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B028", node)
 
     def check_for_b032(self, node: ast.AnnAssign) -> None:
-        if (
-            node.value is None
-            and hasattr(node.target, "value")
+        if node.value is not None:
+            return
+        if isinstance(node.target, ast.Subscript) or (
+            isinstance(node.target, ast.Attribute)
             and isinstance(node.target.value, ast.Name)
-            and (
-                isinstance(node.target, ast.Subscript)
-                or (
-                    isinstance(node.target, ast.Attribute)
-                    and node.target.value.id != "self"
-                )
-            )
+            and node.target.value.id != "self"
         ):
             self.add_error("B032", node)
 
