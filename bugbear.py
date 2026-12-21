@@ -1461,6 +1461,10 @@ class BugBearVisitor(ast.NodeVisitor):
     def visit(self, node: ast.AST) -> None:
         is_contextful = isinstance(node, CONTEXTFUL_NODES)
 
+        # Decorators are evaluated before the method's arguments and locals bind.
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self.check_for_b019(node)
+
         if is_contextful:
             context = Context(node, [])
             self.contexts.append(context)
@@ -1720,7 +1724,6 @@ class BugBearVisitor(ast.NodeVisitor):
             self._b008_shadow_named_expr_targets(
                 self._b008_function_annotations(node), imports
             )
-        self.check_for_b019(node)
         self.check_for_b021(node)
         self.check_for_b049(node)
         self.generic_visit(node)
@@ -1740,7 +1743,6 @@ class BugBearVisitor(ast.NodeVisitor):
             self._b008_shadow_named_expr_targets(
                 self._b008_function_annotations(node), imports
             )
-        self.check_for_b019(node)
         self.check_for_b021(node)
         self.check_for_b049(node)
         self.check_for_b906(node)
@@ -2240,24 +2242,19 @@ class BugBearVisitor(ast.NodeVisitor):
                 return
 
     def check_for_b019(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        if (
-            len(node.decorator_list) == 0
-            or len(self.contexts) < 2
-            or not isinstance(self.contexts[-2].node, ast.ClassDef)
-        ):
+        if not self.contexts or not isinstance(self.contexts[-1].node, ast.ClassDef):
             return
 
-        # Preserve decorator order so we can get the lineno from the decorator node
-        # rather than the function node (this location definition changes in Python 3.8)
-        resolved_decorators = (
-            ".".join(compose_call_path(decorator)) for decorator in node.decorator_list
-        )
-        for idx, decorator in enumerate(resolved_decorators):
-            if decorator in {"classmethod", "staticmethod"}:
+        for decorator in node.decorator_list:
+            func = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if is_name(func, "classmethod") or is_name(func, "staticmethod"):
                 return
-
-            if decorator in B019_CACHES:
-                self.add_error("B019", node.decorator_list[idx])
+            if self._call_from_module(
+                func, "functools", {"cache", "lru_cache"}, unbound=True
+            ) or self._call_from_module(
+                func, "async_lru", {"alru_cache"}, unbound=True
+            ):
+                self.add_error("B019", decorator)
                 return
 
     def check_for_b049(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
@@ -5234,14 +5231,6 @@ B014_REDUNDANT_EXCEPTIONS = {
 # applied on top of them (B049).
 B049_DESCRIPTORS = {"property", "classmethod", "staticmethod"}
 B049_PROPERTY_ACCESSORS = {"setter", "getter", "deleter"}
-B019_CACHES = {
-    "functools.cache",
-    "functools.lru_cache",
-    "cache",
-    "lru_cache",
-    "async_lru.alru_cache",
-    "alru_cache",
-}
 B902_IMPLICIT_CLASSMETHODS = {"__new__", "__init_subclass__", "__class_getitem__"}
 B902_SELF = ["self"]  # it's a list because the first is preferred
 B902_CLS = ["cls", "klass"]  # ditto.

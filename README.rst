@@ -837,6 +837,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B019: Recognize aliased imports of functools and async_lru cache
+  decorators on instance methods.
+
 * B042: resolve exception inheritance where it can be known statically.
   Builtin exceptions whose names don't look like exceptions, such as
   ``KeyboardInterrupt`` and ``SystemExit``, and bases defined in the same
