@@ -626,7 +626,7 @@ def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
 
 def children_in_scope(node: ast.AST) -> Iterator[ast.AST]:
     yield node
-    if not isinstance(node, FUNCTION_NODES):
+    if not isinstance(node, FUNCTION_NODES + (ast.ClassDef,)):
         for child in ast.iter_child_nodes(node):
             yield from children_in_scope(child)
 
@@ -3132,9 +3132,16 @@ class BugBearVisitor(ast.NodeVisitor):
     def _get_assigned_names(
         self, loop_node: ast.For | ast.AsyncFor | ast.While
     ) -> Iterator[str]:
-        loop_targets = (ast.For, ast.AsyncFor, ast.comprehension)
-        for node in children_in_scope(loop_node):
-            if isinstance(node, (ast.Assign)):
+        # A while test runs on every iteration. A for iterable and a loop's
+        # else suite run at most once.
+        repeated: list[ast.AST] = list(loop_node.body)
+        if isinstance(loop_node, ast.While):
+            repeated.append(loop_node.test)
+        else:
+            yield from names_from_assignments(loop_node.target)
+        loop_targets = (ast.For, ast.AsyncFor, ast.comprehension, ast.NamedExpr)
+        for node in itertools.chain.from_iterable(map(children_in_scope, repeated)):
+            if isinstance(node, ast.Assign):
                 for child in node.targets:
                     yield from names_from_assignments(child)
             if isinstance(node, loop_targets + (ast.AnnAssign, ast.AugAssign)):

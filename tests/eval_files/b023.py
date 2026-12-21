@@ -56,6 +56,32 @@ while True:
     if not c:
         break
 
+# Assignment expressions can rebind a captured name on every iteration.
+while chunk := stream.read(1024):
+    functions.append(lambda: chunk)  # B023: 29, "chunk"
+    functions.append(lambda chunk=chunk: chunk)
+
+for line in lines:
+    if match := pattern.search(line):
+        functions.append(lambda: match.group())  # B023: 33, "match"
+        functions.append(lambda match=match: match.group())
+
+# The iterable is evaluated only once, before the loop starts.
+for _ in (items := get_items()):
+    functions.append(lambda: items)
+
+# A walrus in a nested function or class binds its own local.
+local = None
+label = None
+for _ in range(2):
+    functions.append(lambda: (local := get_item()))
+    functions.append(lambda: local)
+
+    class Row:
+        value = (label := get_label())
+
+    functions.append(lambda: label)
+
 # Nested loops should not duplicate reports
 for j in range(2):
     for k in range(3):
