@@ -837,6 +837,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B032: also catch accidental annotations on nested attributes, e.g.
+  ``config.server.port: 8000`` and ``servers[0].port: 8000``.
+
 26.12.21
 ~~~~~~~~
 
