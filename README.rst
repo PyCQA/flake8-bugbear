@@ -766,34 +766,16 @@ use ``max-line-length``. Without ``max-doc-length``, nothing changes (#285).
 How to enable opinionated warnings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-To enable Bugbear's opinionated checks (``B9xx``), specify an ``--extend-select``
-command-line option or ``extend-select=`` option in your config file
-(requires ``flake8 >=4.0``)::
+To enable Bugbear's opinionated checks (``B9xx``), use ``--extend-select`` on the
+command line or ``extend-select`` in your configuration file. For example, this
+``.flake8`` file enables ``B950`` and disables ``E501`` to avoid duplicate warnings::
 
   [flake8]
   max-line-length = 80
-  max-complexity = 12
-  ...
   extend-ignore = E501
   extend-select = B950
 
-Some of Bugbear's checks require other ``flake8`` checks disabled - e.g. ``E501`` must
-be disabled when enabling ``B950``.
-
-If you'd like all optional warnings to be enabled for you (future proof your config!),
-say ``B9`` instead of ``B950``. You will need ``flake8 >=3.2`` for this feature.
-
-For ``flake8 <=4.0``, you will need to use the ``--select`` command-line option or
-``select=`` option in your config file. For ``flake8 >=3.0``, this option is a whitelist
-(checks not listed are implicitly disabled), so you have to explicitly specify all
-checks you want enabled (e.g. ``select = C,E,F,W,B,B950``).
-
-The ``--extend-ignore`` command-line option and ``extend-ignore=`` config file option
-require ``flake8 >=3.6``. For older ``flake8`` versions, the ``--ignore`` and
-``ignore=`` options can be used. Using ``ignore`` will override all codes that are
-disabled by default from all installed linters, so you will need to specify these codes
-in your configuration to silence them. I think this behavior is surprising so Bugbear's
-opinionated warnings require explicit selection.
+To enable all optional warnings, use ``extend-select = B9``.
 
 **Note:** Bugbear's enforcement of explicit opinionated warning selection is deprecated
 and will be removed in a future release. It is recommended to use ``extend-ignore`` and
