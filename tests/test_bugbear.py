@@ -395,7 +395,8 @@ class BugbearTestCase(unittest.TestCase):
             format_spec = "".join(f for f in fields if f is not None)
 
             # directly interact with a visitor to save on runtime
-            bbc_string = "f'\"{var:" + format_spec + "}\"'"
+            # Assign the f-string so it is not in the module docstring position.
+            bbc_string = "_ = f'\"{var:" + format_spec + "}\"'"
             tree = ast.parse(bbc_string)
             visitor.errors = []
             visitor.visit(tree)

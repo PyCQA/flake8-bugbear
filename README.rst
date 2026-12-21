@@ -864,6 +864,7 @@ UNRELEASED
   ``set`` or ``sorted`` may return the original iterable.
 * B007: don't flag names used to assign to attributes or subscripts in
   loop targets, e.g. ``for row[key] in values:``.
+* B021: also report f-strings used as module docstrings.
 * B046: recognize imported mutable constructor aliases in ``dict.fromkeys()``
   and ignore constructors shadowed by function parameters.
 * B017: recognize aliases of ``pytest.raises`` and ignore a directly imported
