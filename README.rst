@@ -839,6 +839,13 @@ UNRELEASED
 
 * B032: also catch accidental annotations on nested attributes, e.g.
   ``config.server.port: 8000`` and ``servers[0].port: 8000``.
+* B020: don't report a name that a comprehension binds and reads in a later
+  ``for`` clause, as in
+  ``for node in [c for node in nodes for c in node.children]``. A lambda
+  parameter in a later ``for`` clause no longer hides the same name read
+  elsewhere in the loop's iterable, so
+  ``for x in [b for a in x for b in sorted(a, key=lambda x: x)]`` is now
+  reported.
 
 26.12.21
 ~~~~~~~~
