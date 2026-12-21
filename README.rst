@@ -874,6 +874,8 @@ UNRELEASED
   the constructor or the factory.
 * B040: don't count re-raising or logging the exception in a nested bare
   ``except:`` as using the outer exception.
+* B016: also flag raising a tuple, list, set or dictionary literal, such as
+  ``raise (ValueError, "bad input")``.
 * B005: also flag repeated bytes in byte string arguments to ``strip()``,
   ``lstrip()`` and ``rstrip()``.
 * B033: detect duplicate tuple literals in sets, including nested tuples.
