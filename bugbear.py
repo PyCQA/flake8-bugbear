@@ -3881,8 +3881,7 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if isinstance(node.target, ast.Subscript) or (
             isinstance(node.target, ast.Attribute)
-            and isinstance(node.target.value, ast.Name)
-            and node.target.value.id != "self"
+            and not is_name(node.target.value, "self")
         ):
             self.add_error("B032", node)
 

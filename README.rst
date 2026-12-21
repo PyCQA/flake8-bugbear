@@ -875,8 +875,9 @@ UNRELEASED
   calls to a shadowing parameter.
 * B039: check defaults on parameterized calls such as
   ``ContextVar[list[str]]("items", default=[])``.
-* B032: catch accidental annotations on subscripts of expressions such as
-  ``settings["server"]["port"]: 8000`` and ``self.options["timeout"]: 30``.
+* B032: catch accidental annotations on nested subscripts and attributes,
+  e.g. ``settings["server"]["port"]: 8000``, ``self.options["timeout"]: 30``
+  and ``config.server.port: 8000``.
 * B915: detect shared rows built by repeating a list comprehension,
   a concatenation of lists or an already repeated list.
 * B046: detect lists built by repetition or concatenation in
