@@ -1619,6 +1619,7 @@ class BugBearVisitor(ast.NodeVisitor):
         )
 
     def visit_Module(self, node: ast.Module) -> None:
+        self.check_for_b021(node)
         self.generic_visit(node)
 
     def visit_Name(  # noqa: B906 # names don't contain other names
@@ -3428,7 +3429,7 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B018", node, node.value.__class__.__name__)
 
     def check_for_b021(
-        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+        self, node: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
     ) -> None:
         if (
             node.body

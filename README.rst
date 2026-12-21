@@ -848,6 +848,7 @@ UNRELEASED
   loop targets, e.g. ``for row[key] in values:``.
 * B023: detect closures over names rebound by assignment expressions in
   a ``while`` condition or loop body, e.g. ``while chunk := stream.read(1024):``.
+* B021: also report f-strings used as module docstrings.
 * B046: recognize imported mutable constructor aliases in ``dict.fromkeys()``
   and ignore constructors shadowed by function parameters.
 * B017: recognize aliases of ``pytest.raises`` and ignore a directly imported
