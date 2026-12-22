@@ -629,7 +629,7 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 **B902**: Invalid first argument used for method. Use ``self`` for
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
-classes inheriting from ``type``, ``ABCMeta`` or ``EnumMeta``, written
+classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
 either bare or dotted such as ``abc.ABCMeta``).
 
 .. _B903:
@@ -851,6 +851,8 @@ UNRELEASED
 * B905, B912, B913: recognize renamed builtins such as
   ``from builtins import zip as pair``.
 * B019: don't report ``__new__``, which takes the class and not an instance.
+* B902: treat classes inheriting from ``enum.EnumType``, the name of ``EnumMeta``
+  since Python 3.11, as metaclasses.
 
 26.12.21
 ~~~~~~~~

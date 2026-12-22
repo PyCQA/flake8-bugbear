@@ -3265,7 +3265,10 @@ class BugBearVisitor(ast.NodeVisitor):
             for b in cls.bases
             if isinstance(b, (ast.Name, ast.Attribute))
         }
-        if any(basetype in bases for basetype in ("type", "ABCMeta", "EnumMeta")):
+        if any(
+            basetype in bases
+            for basetype in ("type", "ABCMeta", "EnumMeta", "EnumType")
+        ):
             if is_classmethod(decorators):
                 expected_first_args = B902_METACLS
                 kind = "metaclass class"
