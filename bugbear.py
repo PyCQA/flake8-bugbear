@@ -2108,6 +2108,12 @@ class BugBearVisitor(ast.NodeVisitor):
                     _loop(statement, bad_node_types)
                 return
 
+            if isinstance(node, (ast.Try, ast.TryStar)):
+                # The nested try checks its own finally when we visit it.
+                for child in (*node.body, *node.handlers, *node.orelse):
+                    _loop(child, bad_node_types)
+                return
+
             if isinstance(node, bad_node_types):
                 # All Return, Continue, Break nodes have lineno and col_offset
                 self.add_error("B012", cast(AstPositionNode, node), self.in_trystar)

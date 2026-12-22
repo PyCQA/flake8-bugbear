@@ -161,3 +161,27 @@ def loop_else_break_inside_finally():
                 pass
             else:
                 break  # no warning
+
+
+def nested_cleanup():
+    try:
+        work()
+    finally:
+        try:
+            if done:
+                return  # B012: 16, ""
+        finally:
+            return  # B012: 12, ""
+
+
+def nested_loop_cleanup():
+    for item in items:
+        try:
+            process(item)
+        finally:
+            try:
+                cleanup()
+            finally:
+                if done:
+                    break  # B012: 20, ""
+                continue  # B012: 16, ""
