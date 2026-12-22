@@ -55,6 +55,10 @@ class Foo:
     @lru_cache
     def other_lru_cached_staticmethod(y): ...
 
+    # __new__ takes the class, not an instance
+    @functools.lru_cache(maxsize=None)
+    def __new__(cls, x): ...
+
     @functools.cached_property
     def some_cached_property(self): ...
 

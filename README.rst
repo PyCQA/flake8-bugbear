@@ -320,7 +320,8 @@ which is an unassigned tuple. Simply remove the comma to clear the error.
 **B019**: Use of ``functools.lru_cache``, ``functools.cache`` or
 ``async_lru.alru_cache`` on methods can lead to memory leaks. The cache may
 retain instance references, preventing garbage collection. This is also checked
-on ``async def`` methods, where ``alru_cache`` is typically used.
+on ``async def`` methods, where ``alru_cache`` is typically used. Class methods,
+static methods and ``__new__`` don't take an instance, so they aren't reported.
 
 .. code-block:: python
 
@@ -837,8 +838,19 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B012: report each control statement in nested ``finally`` blocks only once.
 * B032: also catch accidental annotations on nested attributes, e.g.
   ``config.server.port: 8000`` and ``servers[0].port: 8000``.
+* B020: don't report a name that a comprehension binds and reads in a later
+  ``for`` clause, as in
+  ``for node in [c for node in nodes for c in node.children]``. A lambda
+  parameter in a later ``for`` clause no longer hides the same name read
+  elsewhere in the loop's iterable, so
+  ``for x in [b for a in x for b in sorted(a, key=lambda x: x)]`` is now
+  reported.
+* B905, B912, B913: recognize renamed builtins such as
+  ``from builtins import zip as pair``.
+* B019: don't report ``__new__``, which takes the class and not an instance.
 * B902: treat classes inheriting from ``enum.EnumType``, the name of ``EnumMeta``
   since Python 3.11, as metaclasses.
 

@@ -1,6 +1,6 @@
 """
 Should emit:
-B020 - on lines 8, 21, 36, 58, 75, 103, 108, and 125
+B020 - on lines 8, 21, 36, 58, 75, 103, 108, 125, 160, 165, 170, 175, 182, and 215
 """
 
 items = [1, 2, 3]
@@ -124,3 +124,93 @@ def ok_set_comprehension_scope(obj, objects):
 
 for vars in {i for i in vars}:  # B020: 4, "vars"
     print(vars)
+
+
+# Only the first iterable of a comprehension is evaluated in the enclosing
+# scope. The later ones run in the comprehension's own scope, where a name
+# bound by one of its targets is not the name the loop rebinds.
+def ok_later_iterable_reads_comprehension_target(nodes):
+    for node in [child for node in nodes for child in node.children]:
+        print(node)
+
+
+def ok_later_iterable_in_generator_expression(nodes):
+    for node in (child for node in nodes for child in node.children):
+        print(node)
+
+
+def ok_later_iterable_in_dict_comprehension(rows):
+    for row in {cell: row for row in rows for cell in row}:
+        print(row)
+
+
+def ok_later_iterable_in_nested_comprehension(rows):
+    for row in [cell for row in rows for cell in [c for c in row if c]]:
+        print(row)
+
+
+def ok_later_iterable_attribute_target(obj, objects):
+    for obj.value in [v for obj in objects for v in obj.value]:
+        print(obj.value)
+
+
+# the first iterable, and a later one that reads a name none of the
+# comprehension's targets bind, still read the name the loop rebinds
+def still_an_error_first_iterable(x):
+    for x in [b for x in x for b in x]:  # B020: 8, "x"
+        print(x)
+
+
+def still_an_error_unbound_in_later_iterable(row, rows):
+    for row in [cell for r in rows for cell in row]:  # B020: 8, "row"
+        print(row)
+
+
+def still_an_error_unbound_in_nested_comprehension(row, rows):
+    for row in [cell for r in rows for cell in [c for c in row]]:  # B020: 8, "row"
+        print(row)
+
+
+def still_an_error_attribute_in_later_iterable(obj, objects):
+    for obj.value in [v for o in objects for v in obj.value]:  # B020: 8, "obj.value"
+        print(obj.value)
+
+
+# a lambda parameter in a later iterable doesn't hide the outer name that the
+# first iterable reads
+def still_an_error_lambda_in_later_iterable(x):
+    for x in [b for a in x for b in sorted(a, key=lambda x: x)]:  # B020: 8, "x"
+        print(x)
+
+
+# a name bound by any `for` clause, not only the first, belongs to the
+# comprehension in the iterables after it
+def ok_later_iterable_reads_later_target(rows):
+    for cell in [x for row in rows for cell in row for x in cell]:
+        print(cell)
+
+
+# unpacking targets bind their names in the comprehension's scope too
+def ok_later_iterable_reads_unpacked_target(mapping):
+    for values in [v for key, values in mapping.items() for v in values]:
+        print(values)
+
+
+def ok_later_iterable_reads_starred_target(rows):
+    for rest in [x for first, *rest in rows for x in rest]:
+        print(rest)
+
+
+def ok_later_iterable_in_set_comprehension(nodes):
+    for node in {child for node in nodes for child in node.children}:
+        print(node)
+
+
+def ok_later_iterable_deep_attribute_path(obj, objects):
+    for obj.a.b in [v for obj in objects for v in obj.a.b]:
+        print(obj.a.b)
+
+
+def still_an_error_unbound_in_third_iterable(row, rows):
+    for row in [x for r in rows for c in r for x in row]:  # B020: 8, "row"
+        print(row)
