@@ -94,6 +94,11 @@ class ImplicitClassMethods:
     def __class_getitem__(cls, key): ...
 
 
+# enum calls _generate_next_value_ as a static method, with or without the decorator.
+class AutoName(enum.Enum):
+    def _generate_next_value_(name, start, count, last_values): ...
+
+
 # A metaclass written with a dotted base (abc.ABCMeta / enum.EnumMeta) is
 # still a metaclass, so cls/metacls/mcs first args are fine here.
 class DottedABCMeta(abc.ABCMeta):

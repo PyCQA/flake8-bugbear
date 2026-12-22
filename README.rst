@@ -630,7 +630,8 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
-either bare or dotted such as ``abc.ABCMeta``).
+either bare or dotted such as ``abc.ABCMeta``). ``_generate_next_value_`` isn't
+checked, since ``enum`` calls it as a static method even without the decorator.
 
 .. _B903:
 
@@ -853,6 +854,8 @@ UNRELEASED
 * B019: don't report ``__new__``, which takes the class and not an instance.
 * B902: treat classes inheriting from ``enum.EnumType``, the name of ``EnumMeta``
   since Python 3.11, as metaclasses.
+* B902: don't report ``_generate_next_value_`` in enums, which is called as a
+  static method even without the decorator.
 
 26.12.21
 ~~~~~~~~

@@ -3260,6 +3260,10 @@ class BugBearVisitor(ast.NodeVisitor):
             # `cls`?
             return
 
+        if node.name == "_generate_next_value_":
+            # `enum` calls this as a static method, with or without the decorator.
+            return
+
         bases = {
             b.id if isinstance(b, ast.Name) else b.attr
             for b in cls.bases
