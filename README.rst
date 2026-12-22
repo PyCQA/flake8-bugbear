@@ -629,7 +629,8 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta`` or ``EnumMeta``, written
-either bare or dotted such as ``abc.ABCMeta``).
+either bare or dotted such as ``abc.ABCMeta``). ``_generate_next_value_`` isn't
+checked, since ``enum`` calls it as a static method even without the decorator.
 
 .. _B903:
 
@@ -839,6 +840,8 @@ UNRELEASED
 
 * B032: also catch accidental annotations on nested attributes, e.g.
   ``config.server.port: 8000`` and ``servers[0].port: 8000``.
+* B902: don't report ``_generate_next_value_`` in enums, which is called as a
+  static method even without the decorator.
 
 26.12.21
 ~~~~~~~~
