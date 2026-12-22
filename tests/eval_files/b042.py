@@ -342,6 +342,69 @@ class MyError_explicit_other_instance(Exception):
         Exception.__init__(Exception(), foo)
 
 
+# Assigning the arguments to self.args works like passing them to super().__init__()
+class MyError_own_args(Exception):
+    def __init__(self, foo, bar=3):
+        super().__init__(f"{foo}: {bar}")
+        self.args = (foo, bar)
+
+class MyError_own_args_explicit_base(configparser.Error):
+    def __init__(self, section):
+        configparser.Error.__init__(self, f"No section: {section!r}")
+        self.section = section
+        self.args = (section,)
+
+class MyError_own_args_without_init_call(Exception):
+    def __init__(self, foo):
+        self.args = [foo]
+
+class MyError_own_args_vararg(Exception):
+    def __init__(self, *args):
+        super().__init__("message")
+        self.args = args
+
+class MyError_own_args_param_and_vararg(Exception):
+    def __init__(self, foo, *args):
+        super().__init__(foo)
+        self.args = (foo, *args)
+
+class MyError_own_args_incomplete(Exception):
+    def __init__(self, foo, bar=3):  # B042: 4
+        super().__init__(f"{foo}: {bar}")
+        self.args = (foo,)
+
+class MyError_own_args_reordered(Exception):
+    def __init__(self, foo, bar=3):  # B042: 4
+        super().__init__(f"{foo}: {bar}")
+        self.args = (bar, foo)
+
+class MyError_own_args_vararg_not_unpacked(Exception):
+    def __init__(self, *args):  # B042: 4
+        super().__init__("message")
+        self.args = (args,)
+
+class MyError_own_args_reassigned(Exception):
+    def __init__(self, foo):  # B042: 4
+        foo = f"Error: {foo}"
+        super().__init__("message", foo)
+        self.args = (foo,)
+
+class MyError_own_args_kwonly(Exception):
+    def __init__(self, foo, *, bar):  # B042: 4
+        super().__init__(f"{foo}: {bar}")
+        self.args = (foo, bar)
+
+class MyError_own_args_replaced_by_init(Exception):
+    def __init__(self, foo, bar=3):  # B042: 4
+        self.args = (foo, bar)
+        super().__init__(f"{foo}: {bar}")
+
+class MyError_args_of_something_else(Exception):
+    def __init__(self, foo, bar=3):  # B042: 4
+        super().__init__(f"{foo}: {bar}")
+        self.command.args = (foo, bar)
+
+
 # Qualified exception bases should be treated like bare exception names.
 class RemoteFailure(errors.RemoteError):
     def __init__(self, message): ...  # B042: 4

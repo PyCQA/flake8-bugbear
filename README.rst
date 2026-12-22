@@ -547,6 +547,7 @@ More examples: `B040 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 Both `BaseException.__reduce__` and `BaseException.__str__` rely on the `args` attribute being set correctly, which is set in `BaseException.__new__` and `BaseException.__init__`.
 If you define `__init__` yourself without passing all arguments to `super().__init__` it is very easy to break pickling, especially if they pass keyword arguments which both
 `BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters.
+You can also assign all arguments to ``self.args`` after the call, as in ``self.args = (foo, bar)``.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
 Exception classes are recognised by resolving builtin and same-module bases where possible, falling back to names ending in ``Exception``, ``Error``, ``Warning``, or ``ExceptionGroup`` for bases from other modules.
@@ -856,6 +857,8 @@ UNRELEASED
   since Python 3.11, as metaclasses.
 * B902: don't report ``_generate_next_value_`` in enums, which is called as a
   static method even without the decorator.
+* B042: don't report exceptions that assign their arguments to ``self.args``, e.g.
+  ``self.args = (foo, bar)``.
 
 26.12.21
 ~~~~~~~~
