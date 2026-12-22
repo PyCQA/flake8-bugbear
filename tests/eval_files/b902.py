@@ -110,6 +110,19 @@ class DottedEnumMeta(enum.EnumMeta):
     def __new__(mcs, name, bases, namespace): ...
 
 
+# EnumMeta is called EnumType since Python 3.11.
+class DottedEnumType(enum.EnumType):
+    def __new__(mcs, name, bases, namespace): ...
+
+    def __call__(cls, value): ...
+
+
+class BareEnumType(EnumType):
+    def __call__(cls, value): ...
+
+    def __contains__(self, value): ... # B902: 21, "'self'", "metaclass instance", "cls"
+
+
 # Detection stays precise: a wrong first arg on a dotted metaclass is still
 # reported, as a metaclass instance method expecting cls.
 class DottedMetaWarnings(abc.ABCMeta):

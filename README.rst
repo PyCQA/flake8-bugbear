@@ -628,7 +628,7 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 **B902**: Invalid first argument used for method. Use ``self`` for
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
-classes inheriting from ``type``, ``ABCMeta`` or ``EnumMeta``, written
+classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
 either bare or dotted such as ``abc.ABCMeta``).
 
 .. _B903:
@@ -839,6 +839,8 @@ UNRELEASED
 
 * B032: also catch accidental annotations on nested attributes, e.g.
   ``config.server.port: 8000`` and ``servers[0].port: 8000``.
+* B902: treat classes inheriting from ``enum.EnumType``, the name of ``EnumMeta``
+  since Python 3.11, as metaclasses.
 
 26.12.21
 ~~~~~~~~
