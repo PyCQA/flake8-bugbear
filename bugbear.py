@@ -3381,20 +3381,6 @@ class BugBearVisitor(ast.NodeVisitor):
                     or node.value.value is None
                 )
             )
-            or (
-                isinstance(node.value, ast.Call)
-                and isinstance(node.value.func, ast.Name)
-                and node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
-                # The builtin unless the nearest scope binding it says otherwise.
-                and not self._is_locally_shadowed(
-                    "builtins",
-                    node.value.func.id,
-                    node.value.func.id,
-                    shadowed=not self._bare_name_is_from(
-                        "builtins", node.value.func.id, module_level=True
-                    ),
-                )
-            )
             # a lambda that is neither assigned nor passed anywhere is never called
             or (isinstance(node.value, ast.Lambda) and not _lambda_defaults(node.value))
             or (
@@ -3427,13 +3413,27 @@ class BugBearVisitor(ast.NodeVisitor):
                         and node.value.func.id in B018_LAZY_FUNCTIONS
                         and self._bare_name_is_from("builtins", node.value.func.id)
                     )
+                    or (
+                        isinstance(node.value, ast.Call)
+                        and isinstance(node.value.func, ast.Name)
+                        and node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
+                        # The builtin unless the nearest scope binding it says otherwise.
+                        and not self._is_locally_shadowed(
+                            "builtins",
+                            node.value.func.id,
+                            node.value.func.id,
+                            shadowed=not self._bare_name_is_from(
+                                "builtins", node.value.func.id, module_level=True
+                            ),
+                        )
+                    )
                 )
-                # directly in a `try` or `with` block, an operation is often run
-                # only to see it raise: `with pytest.raises(TypeError): "1" + 1`.
-                # The same goes for the first iterable of a generator expression,
-                # which `iter()` is called on, the defaults of a lambda, and the
-                # arguments of a lazy builtin, which it checks right away:
-                # `(x for x in 1)`, `lambda x=1 / 0: x` or `zip(1)`
+                # directly in a `try` or `with` block, an operation or a call is
+                # often run only to see it raise: `with pytest.raises(TypeError):
+                # "1" + 1` or `len(1)`. The same goes for the first iterable of a
+                # generator expression, which `iter()` is called on, the defaults
+                # of a lambda, and the arguments of a lazy builtin, which it checks
+                # right away: `(x for x in 1)`, `lambda x=1 / 0: x` or `zip(1)`
                 and not (
                     self.node_stack
                     and isinstance(self.node_stack[-1], B018_RAISING_BLOCKS)
