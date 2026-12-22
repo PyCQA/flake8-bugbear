@@ -849,6 +849,9 @@ UNRELEASED
   ``for x in [b for a in x for b in sorted(a, key=lambda x: x)]`` is now
   reported.
 
+* B905, B912, B913: recognize renamed builtins such as
+  ``from builtins import zip as pair``.
+
 26.12.21
 ~~~~~~~~
 
