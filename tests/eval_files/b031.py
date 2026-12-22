@@ -317,3 +317,40 @@ def materialize_with(sorted, items):
         group = sorted(group)
         print(group)  # B031: 14, "group"
         print(group)  # B031: 14, "group"
+
+
+# next() takes a single item, so the rest of the group can still be used once
+for _, group in groupby(items):
+    first = next(group)
+    print(first, list(group))
+
+for _, group in groupby(items):
+    first = next(group, None)
+    second = next(group, None)
+    for item in group:
+        print(first, second, item)
+
+for _, group in groupby(items):
+    while (item := next(group, None)) is not None:
+        print(item)
+
+for _, group in groupby(items):
+    first = next(group)
+    print(group)
+    print(group)  # B031: 10, "group"
+
+# After the group has been consumed, next() has nothing left to take
+for _, group in groupby(items):
+    print(list(group))
+    last = next(group, None)  # B031: 16, "group"
+
+# The default is evaluated before next() takes the item
+for _, group in groupby(items):
+    first = next(group, list(group))
+    print(group)  # B031: 10, "group"
+
+
+def with_own_next(next, items):
+    for _, group in groupby(items):
+        first = next(group)
+        print(first, list(group))  # B031: 26, "group"

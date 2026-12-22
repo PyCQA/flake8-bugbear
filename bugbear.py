@@ -2817,7 +2817,23 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.orelse, group_name, num_usages, repeated
             )
 
-        for child in ast.iter_child_nodes(node):
+        children: Iterable[ast.AST] = ast.iter_child_nodes(node)
+        if (
+            num_usages == 0
+            and isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "next"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == group_name
+            and self._bare_name_is_from("builtins", "next", module_level=True)
+            and not self._is_locally_shadowed("builtins", "next", "next")
+        ):
+            # `next()` takes a single item, so the rest of the group can still be
+            # used once. After that use, `next()` finds nothing and is reported.
+            children = node.args[1:]
+
+        for child in children:
             # Other constructs may contain optional or deferred execution.
             # Keep usage counts, but do not assume their assignments ran.
             num_usages = max(
