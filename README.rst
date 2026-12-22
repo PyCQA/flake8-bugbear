@@ -309,8 +309,8 @@ long as what they evaluate right away doesn't call a function, like
 ``map(print, items)`` on its own line ``print`` is never called. Shifts, bitwise
 operators and ``@`` are left alone, since libraries overload them for their side
 effects, and so is an operation, a generator expression, a lambda with defaults or a
-call to one of these lazy builtins directly in a ``try`` or ``with`` block, where it
-may be run only to see it raise.
+function call directly in a ``try`` or ``with`` block, where it may be run only to see
+it raise.
 Note that dangling commas will cause things to be interpreted as useless tuples.
 For example, in the statement ``print(".."),`` is the same as ``(print(".."),)``
 which is an unassigned tuple. Simply remove the comma to clear the error.
@@ -857,6 +857,8 @@ UNRELEASED
   since Python 3.11, as metaclasses.
 * B902: don't report ``_generate_next_value_`` in enums, which is called as a
   static method even without the decorator.
+* B018: don't report calls directly in a ``try`` or ``with`` block, such as
+  ``len(x)`` in ``with pytest.raises(TypeError):``, as for operations.
 * B042: don't report exceptions that assign their arguments to ``self.args``, e.g.
   ``self.args = (foo, bar)``.
 

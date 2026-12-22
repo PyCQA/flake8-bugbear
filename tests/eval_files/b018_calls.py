@@ -22,3 +22,26 @@ set()  # B018: 0, "Call"
 sorted()  # B018: 0, "Call"
 str()  # B018: 0, "Call"
 tuple()  # B018: 0, "Call"
+
+
+def expected_to_raise(raises, obj):
+    # directly in a `try` or `with` block, a call may be there only to see it raise
+    with raises(TypeError):
+        len(obj)
+    with raises(TypeError):
+        sorted([1, "a"])
+    try:
+        str(obj, "ascii")
+    except UnicodeDecodeError:
+        pass
+
+
+async def expected_to_raise_async(raises, obj):
+    async with raises(TypeError):
+        isinstance(obj, 1)
+
+
+def not_directly_in_the_block(raises, obj):
+    with raises(TypeError):
+        for item in obj:
+            len(item)  # B018: 12, "Call"
