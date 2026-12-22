@@ -418,6 +418,27 @@ def _flatten_excepthandler(node: ast.expr | None) -> Iterator[ast.expr | None]:
         yield expr
 
 
+def _may_be_exception_tuple(node: ast.expr) -> bool:
+    """Whether this may be a tuple of exception classes, on its own or put together
+    with `+` or `*`: `ERRORS + (ValueError,)` or `(ValueError,) * catch_errors`."""
+    if isinstance(node, ast.BinOp):
+        if isinstance(node.op, ast.Add):
+            return _may_be_exception_tuple(node.left) and _may_be_exception_tuple(
+                node.right
+            )
+        return isinstance(node.op, ast.Mult) and (
+            _may_be_exception_tuple(node.left) or _may_be_exception_tuple(node.right)
+        )
+    if isinstance(node, ast.Tuple):
+        return all(
+            isinstance(item, (ast.Name, ast.Attribute, *B030_RUNTIME_HANDLERS))
+            for item in _flatten_excepthandler(node)
+        )
+    if isinstance(node, ast.Name):
+        return node.id not in BUILTIN_EXCEPTION_NAMES
+    return isinstance(node, (ast.Attribute, *B030_RUNTIME_HANDLERS))
+
+
 def _check_redundant_excepthandlers(
     names: Sequence[str],
     node: ast.ExceptHandler,
@@ -2137,16 +2158,11 @@ class BugBearVisitor(ast.NodeVisitor):
                     ignored_handlers.append(handler)
                 else:
                     names.append(name)
-            elif isinstance(
-                handler,
-                (
-                    ast.Call,
-                    ast.Starred,
-                    ast.Subscript,
-                    ast.IfExp,
-                    ast.NamedExpr,
-                    ast.Await,
-                ),
+            elif isinstance(handler, B030_RUNTIME_HANDLERS) or (
+                # a tuple can't be an item of another one
+                handler is node.type
+                and isinstance(handler, ast.BinOp)
+                and _may_be_exception_tuple(handler)
             ):
                 # The handler is only known at runtime, e.g. `except ERRORS[key]:`
                 # or `except A if cond else ():`, so it may well be valid.
@@ -5294,6 +5310,15 @@ B014_REDUNDANT_EXCEPTIONS = {
         "binascii.Error",
     },
 }
+# Expressions in an `except` clause whose value is only known at runtime.
+B030_RUNTIME_HANDLERS = (
+    ast.Call,
+    ast.Starred,
+    ast.Subscript,
+    ast.IfExp,
+    ast.NamedExpr,
+    ast.Await,
+)
 # Objects whose `__isabstractmethod__` is read-only, so `@abstractmethod` can't be
 # applied on top of them (B049).
 B049_DESCRIPTORS = {"property", "classmethod", "staticmethod"}

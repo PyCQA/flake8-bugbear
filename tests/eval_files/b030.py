@@ -83,3 +83,50 @@ try:
     pass
 except (ERRORS[key], 1):  # error # B030: 0
     pass
+
+
+# Tuples can be put together with `+` and `*`
+try:
+    pass
+except ERRORS + (ValueError,):  # ok
+    pass
+
+try:
+    pass
+except (ValueError, ERRORS[key]) + a.b.ERRORS + what_to_catch():  # ok
+    pass
+
+try:
+    pass
+except (ValueError,) * catch_errors:  # ok
+    pass
+
+try:
+    pass
+except ERRORS + (ValueError,) * catch_errors:  # ok
+    pass
+
+try:
+    pass
+except ERRORS + (1,):  # error # B030: 0
+    pass
+
+try:
+    pass
+except ERRORS + [ValueError]:  # error # B030: 0
+    pass
+
+try:
+    pass
+except ValueError + TypeError:  # error # B030: 0
+    pass
+
+try:
+    pass
+except ERRORS - (ValueError,):  # error # B030: 0
+    pass
+
+try:
+    pass
+except (ERRORS + (ValueError,), TypeError):  # error # B030: 0
+    pass
