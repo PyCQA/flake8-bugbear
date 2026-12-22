@@ -837,6 +837,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B012: report each control statement in nested ``finally`` blocks only once.
+
 * B032: also catch accidental annotations on nested attributes, e.g.
   ``config.server.port: 8000`` and ``servers[0].port: 8000``.
 * B020: don't report a name that a comprehension binds and reads in a later
