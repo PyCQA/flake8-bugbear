@@ -3573,9 +3573,7 @@ class BugBearVisitor(ast.NodeVisitor):
     def check_for_b905(self, node: ast.Call) -> None:
         if not (
             isinstance(node.func, ast.Name)
-            and node.func.id == "zip"
-            and self._bare_name_is_from("builtins", "zip", module_level=True)
-            and not self._is_locally_shadowed("builtins", "zip", "zip")
+            and self._call_from_module(node.func, "builtins", {"zip"}, unbound=True)
         ):
             return
         for arg in node.args:
@@ -3591,10 +3589,8 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if not (
             isinstance(node.func, ast.Name)
-            and node.func.id == "map"
             and len(node.args) > 2
-            and self._bare_name_is_from("builtins", "map", module_level=True)
-            and not self._is_locally_shadowed("builtins", "map", "map")
+            and self._call_from_module(node.func, "builtins", {"map"}, unbound=True)
         ):
             return
         if not _has_explicit_strict(node):
@@ -3612,9 +3608,9 @@ class BugBearVisitor(ast.NodeVisitor):
             isinstance(node.target, (ast.Tuple, ast.List))
             and isinstance(node.iter, ast.Call)
             and isinstance(node.iter.func, ast.Name)
-            and node.iter.func.id == "zip"
-            and self._bare_name_is_from("builtins", "zip", module_level=True)
-            and not self._is_locally_shadowed("builtins", "zip", "zip")
+            and self._call_from_module(
+                node.iter.func, "builtins", {"zip"}, unbound=True
+            )
         ):
             return
 

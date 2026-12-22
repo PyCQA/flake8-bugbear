@@ -99,3 +99,14 @@ for left, right, _ in zip(xs, ys, limits):
 for left, right, _ in zip(xs, ys, limits):
     _ += 1
     consume(left, right)
+
+# A renamed builtin still limits the loop to the shorter iterable.
+from builtins import zip as pair
+
+for left, _ in pair(xs, limits):  # B913: 10
+    consume(left)
+
+
+def use_custom_pair(pair):
+    for left, _ in pair(xs, limits):
+        consume(left)
