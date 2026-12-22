@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from functools import lru_cache
 from keyword import iskeyword
-from typing import Any, NamedTuple, Protocol, cast
+from typing import Any, NamedTuple, Protocol, Self, cast
 
 import pycodestyle  # type: ignore
 from attrs import define, field
@@ -5135,19 +5135,37 @@ class B020NameFinder(NameFinder):
     """Ignore names defined within the local scope of a comprehension."""
 
     def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
-        self.visit(node.generators)
+        self._visit_generators(node.generators)
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
-        self.visit(node.generators)
+        self._visit_generators(node.generators)
 
     def visit_SetComp(self, node: ast.SetComp) -> None:
-        self.visit(node.generators)
+        self._visit_generators(node.generators)
 
     def visit_DictComp(self, node: ast.DictComp) -> None:
-        self.visit(node.generators)
+        self._visit_generators(node.generators)
 
-    def visit_comprehension(self, node: ast.comprehension) -> None:
-        self.visit(node.iter)
+    def _visit_generators(self, generators: list[ast.comprehension]) -> None:
+        # Only the first iterable is evaluated in the enclosing scope. The later
+        # ones run in the comprehension's own scope, where the names bound by its
+        # targets are not the enclosing ones: in
+        # `for node in [c for node in nodes for c in node.children]` the second
+        # `node` is the comprehension's, not the name the loop rebinds.
+        self.visit(generators[0].iter)
+        inner = type(self)()
+        inner.visit([generator.iter for generator in generators[1:]])
+        bound = {
+            name
+            for generator in generators
+            for name in names_from_assignments(generator.target)
+        }
+        self._merge_unbound(inner, bound)
+
+    def _merge_unbound(self, inner: Self, bound: set[str]) -> None:
+        for name, nodes in inner.names.items():
+            if name not in bound:
+                self.names.setdefault(name, []).extend(nodes)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         self.visit(node.body)
@@ -5172,6 +5190,12 @@ class B020AttributeFinder(B020NameFinder):
         if path is not None:
             self.paths.add(path)
         self.generic_visit(node)
+
+    def _merge_unbound(self, inner: Self, bound: set[str]) -> None:
+        super()._merge_unbound(inner, bound)
+        self.paths.update(
+            path for path in inner.paths if path.split(".", 1)[0] not in bound
+        )
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         super().visit_Lambda(node)
