@@ -5301,7 +5301,7 @@ B049_PROPERTY_ACCESSORS = {"setter", "getter", "deleter"}
 B902_IMPLICIT_CLASSMETHODS = {"__new__", "__init_subclass__", "__class_getitem__"}
 B902_SELF = ["self"]  # it's a list because the first is preferred
 B902_CLS = ["cls", "klass"]  # ditto.
-B902_METACLS = ["metacls", "metaclass", "typ", "mcs"]  # ditto.
+B902_METACLS = ["metacls", "metaclass", "typ", "mcs", "mcls"]  # ditto.
 
 
 class error(NamedTuple):

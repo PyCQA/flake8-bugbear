@@ -631,7 +631,8 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
-either bare or dotted such as ``abc.ABCMeta``). ``_generate_next_value_`` isn't
+either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
+use ``metacls``, ``mcs`` or ``mcls``. ``_generate_next_value_`` isn't
 checked, since ``enum`` calls it as a static method even without the decorator.
 
 .. _B903:
@@ -861,6 +862,8 @@ UNRELEASED
   ``len(x)`` in ``with pytest.raises(TypeError):``, as for operations.
 * B042: don't report exceptions that assign their arguments to ``self.args``, e.g.
   ``self.args = (foo, bar)``.
+* B902: accept ``mcls`` as the first argument of class methods of metaclasses, as
+  used by ``abc.ABCMeta`` and ``enum.EnumType``.
 
 26.12.21
 ~~~~~~~~
