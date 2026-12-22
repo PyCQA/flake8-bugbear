@@ -875,6 +875,13 @@ UNRELEASED
   ``self.args = (foo, bar)``.
 * B902: accept ``mcls`` as the first argument of class methods of metaclasses, as
   used by ``abc.ABCMeta`` and ``enum.EnumType``.
+* B020: a lambda's parameters now hide outer names in its body only, and its
+  default values are read in the enclosing scope. This reports loops that were
+  silent before, such as ``for x in sorted(x, key=lambda x: x)`` and
+  ``for x in map(lambda r, x=x: r + x, rows)``. Positional-only, keyword-only,
+  ``*args`` and ``**kwargs`` parameters, and names the body assigns with ``:=``,
+  now count as the lambda's own, so ``for x in map(lambda *x: x, rows)`` is no
+  longer reported.
 
 26.12.21
 ~~~~~~~~
