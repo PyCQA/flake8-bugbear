@@ -2251,6 +2251,10 @@ class BugBearVisitor(ast.NodeVisitor):
         if not self.contexts or not isinstance(self.contexts[-1].node, ast.ClassDef):
             return
 
+        # `__new__` takes the class, not an instance, just like a classmethod.
+        if node.name == "__new__":
+            return
+
         for decorator in node.decorator_list:
             func = decorator.func if isinstance(decorator, ast.Call) else decorator
             if is_name(func, "classmethod") or is_name(func, "staticmethod"):
