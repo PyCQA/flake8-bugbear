@@ -4083,6 +4083,10 @@ class BugBearVisitor(ast.NodeVisitor):
                 # no arguments, don't need to call super().__init__()
                 return
 
+            if _sets_own_args(fun):
+                # `copy` and `pickle` get the arguments from `self.args`
+                return
+
             # Look for super().__init__(), or a direct base class's __init__ called
             # explicitly, like `Exception.__init__(self, ...)`.
             # We only check top-level nodes instead of doing an `ast.walk`.
@@ -4134,8 +4138,11 @@ class BugBearVisitor(ast.NodeVisitor):
                     and b.value.args[0].id == self_name
                     and (
                         (has_reduce and len(b.value.args) > 1)
-                        or _forwards_own_args(
-                            fun, b.value, fun.body[: fun.body.index(b)]
+                        or (
+                            not b.value.keywords
+                            and _forwards_own_args(
+                                fun, b.value.args[1:], fun.body[: fun.body.index(b)]
+                            )
                         )
                     )
                 ):
@@ -4819,22 +4826,46 @@ def _dotted_name(node: ast.AST) -> str | None:
     return ".".join(reversed(parts))
 
 
+def _sets_own_args(fun: ast.FunctionDef) -> bool:
+    """Whether `fun`, the `__init__` of an exception, assigns its own arguments to
+    `self.args`, like `self.args = (foo, bar)`. An `__init__()` call after that
+    replaces them."""
+    positional = fun.args.posonlyargs + fun.args.args
+    self_name = positional[0].arg if positional else None
+    for index, statement in reversed(list(enumerate(fun.body))):
+        if (
+            isinstance(statement, ast.Expr)
+            and isinstance(statement.value, ast.Call)
+            and isinstance(statement.value.func, ast.Attribute)
+            and statement.value.func.attr == "__init__"
+        ):
+            return False
+        if (
+            isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and _dotted_name(statement.targets[0]) == f"{self_name}.args"
+        ):
+            value = statement.value
+            args: list[ast.expr] = [ast.Starred(value)]
+            if isinstance(value, (ast.Tuple, ast.List)):
+                args = value.elts
+            return _forwards_own_args(fun, args, fun.body[:index])
+    return False
+
+
 def _forwards_own_args(
-    fun: ast.FunctionDef, call: ast.Call, earlier: list[ast.stmt]
+    fun: ast.FunctionDef, args: list[ast.expr], earlier: list[ast.stmt]
 ) -> bool:
-    """Whether `call` (`Base.__init__(self, ...)`) passes the positional parameters
-    of `fun` after `self` unchanged and in order, with its `*args` (if any) forwarded
-    as `*args` and no keyword arguments. If any of the `earlier` statements binds or
-    deletes `self` or one of those parameters in `fun`'s scope, they don't count as
-    unchanged."""
-    if call.keywords:
-        return False
+    """Whether `args` are the positional parameters of `fun` after `self` unchanged
+    and in order, with its `*args` (if any) forwarded as `*args`. If any of the
+    `earlier` statements binds or deletes `self` or one of those parameters in `fun`'s
+    scope, they don't count as unchanged."""
     positional = fun.args.posonlyargs + fun.args.args
     expected = [arg.arg for arg in positional[1:]]
     if fun.args.vararg:
         expected.append("*" + fun.args.vararg.arg)
     forwarded = []
-    for arg in call.args[1:]:
+    for arg in args:
         if isinstance(arg, ast.Name):
             forwarded.append(arg.id)
         elif isinstance(arg, ast.Starred) and isinstance(arg.value, ast.Name):
