@@ -4341,10 +4341,6 @@ class BugBearVisitor(ast.NodeVisitor):
 
         key = _to_name_str(target)
         check_subscript_assignments = target is None or key is not None
-        if not check_subscript_assignments and not isinstance(
-            node.target, (ast.Tuple, ast.List)
-        ):
-            return
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".
@@ -4361,7 +4357,8 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
 
-        # An unpacked key can be rebuilt in an index, but not in a slice.
+        # An unpacked key or a key stored in a subscript can be reused in
+        # an index. Still check slices, method calls and deletions.
         checker = B909Checker(
             name,
             key,
