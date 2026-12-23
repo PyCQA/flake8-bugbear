@@ -2735,11 +2735,20 @@ class BugBearVisitor(ast.NodeVisitor):
         # Calls such as `iter(group)` or `map(f, group)` are not included: they
         # may still wrap the original generator.
         value = node.value
+        if not any(isinstance(t, ast.Name) and t.id == group_name for t in targets):
+            return False
+        if isinstance(value, (ast.ListComp, ast.SetComp, ast.DictComp)):
+            return True
+        if isinstance(value, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
+            # `[*group]` is a copy, but `[group]` holds the original generator.
+            return not any(
+                isinstance(child, ast.Name) and child.id == group_name
+                for child in ast.iter_child_nodes(value)
+            )
         return (
-            any(isinstance(t, ast.Name) and t.id == group_name for t in targets)
-            and isinstance(value, ast.Call)
+            isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
-            and value.func.id in {"list", "tuple", "set", "frozenset", "sorted"}
+            and value.func.id in {"list", "tuple", "set", "frozenset", "dict", "sorted"}
             # A parameter or module binding of that name need not build a container.
             and self._bare_name_is_from("builtins", value.func.id, module_level=True)
             and not self._is_locally_shadowed("builtins", value.func.id, value.func.id)
@@ -2833,7 +2842,23 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.orelse, group_name, num_usages, repeated
             )
 
-        for child in ast.iter_child_nodes(node):
+        children: Iterable[ast.AST] = ast.iter_child_nodes(node)
+        if (
+            num_usages == 0
+            and isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "next"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == group_name
+            and self._bare_name_is_from("builtins", "next", module_level=True)
+            and not self._is_locally_shadowed("builtins", "next", "next")
+        ):
+            # `next()` takes a single item, so the rest of the group can still be
+            # used once. After that use, `next()` finds nothing and is reported.
+            children = node.args[1:]
+
+        for child in children:
             # Other constructs may contain optional or deferred execution.
             # Keep usage counts, but do not assume their assignments ran.
             num_usages = max(
@@ -3027,6 +3052,7 @@ class BugBearVisitor(ast.NodeVisitor):
             isinstance(node.func, ast.Attribute)
             and node.func.attr in ("find", "rfind")
             and (node.args or node.keywords)
+            and _fits_str_find(node)
         ):
             return
         if self._is_used_as_boolean(node):
@@ -4825,6 +4851,30 @@ def _is_useless_operation(node: ast.expr) -> bool:
     return True
 
 
+def _fits_str_find(node: ast.Call) -> bool:
+    """Whether `str.find(sub[, start[, end]])` could take these arguments.
+
+    It can't in `soup.find("div", class_="x")`, `soup.find("div", {"id": "x"})` or
+    `collection.find({"id": 1})`, so those search something else than a string.
+    """
+    if len(node.args) > 3 or any(
+        keyword.arg not in B048_PARAMETERS for keyword in node.keywords
+    ):
+        return False
+    for position, arg in enumerate(node.args):
+        if isinstance(arg, ast.Starred):
+            break  # the positions of the arguments after it are unknown
+        if isinstance(arg, B048_OTHER_ARGUMENTS):
+            return False
+        # `start` and `end` are numbers or None
+        if position > 0 and (
+            isinstance(arg, ast.JoinedStr)
+            or (isinstance(arg, ast.Constant) and isinstance(arg.value, (str, bytes)))
+        ):
+            return False
+    return True
+
+
 def _lambda_defaults(node: ast.Lambda) -> list[ast.expr]:
     """The defaults of a lambda, which are evaluated when it is created."""
     return [d for d in node.args.defaults + node.args.kw_defaults if d is not None]
@@ -5319,6 +5369,20 @@ B030_RUNTIME_HANDLERS = (
     ast.NamedExpr,
     ast.Await,
 )
+# The parameters of `str.find()`. None stands for `**kwargs`, which may hold them.
+B048_PARAMETERS = {"sub", "start", "end", None}
+# Expressions that are neither a string nor a number.
+B048_OTHER_ARGUMENTS = (
+    ast.Dict,
+    ast.DictComp,
+    ast.GeneratorExp,
+    ast.Lambda,
+    ast.List,
+    ast.ListComp,
+    ast.Set,
+    ast.SetComp,
+    ast.Tuple,
+)
 # Objects whose `__isabstractmethod__` is read-only, so `@abstractmethod` can't be
 # applied on top of them (B049).
 B049_DESCRIPTORS = {"property", "classmethod", "staticmethod"}
@@ -5326,7 +5390,7 @@ B049_PROPERTY_ACCESSORS = {"setter", "getter", "deleter"}
 B902_IMPLICIT_CLASSMETHODS = {"__new__", "__init_subclass__", "__class_getitem__"}
 B902_SELF = ["self"]  # it's a list because the first is preferred
 B902_CLS = ["cls", "klass"]  # ditto.
-B902_METACLS = ["metacls", "metaclass", "typ", "mcs"]  # ditto.
+B902_METACLS = ["metacls", "metaclass", "typ", "mcs", "mcls"]  # ditto.
 
 
 class error(NamedTuple):

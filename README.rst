@@ -438,7 +438,8 @@ which does not affect ``stacklevel``.
 .. _B031:
 
 **B031**: Using the generator returned from `itertools.groupby()` more than once will do nothing on the
-second usage. Save the result to a list if the result is needed multiple times.
+second usage. Save the result to a list if the result is needed multiple times. Taking single items with
+``next(group)`` first is fine, since the rest of the group is still there.
 
 .. _B032:
 
@@ -596,7 +597,9 @@ the returned index explicitly instead, e.g. ``if s.find(x) != -1:`` or ``if s.fi
 This also applies when the result is only used through ``not``/``and``/``or`` or a walrus
 assignment in a condition (e.g. ``if (i := s.find(x)):``).
 This is a name-based check, so it can fire on unrelated objects that also define a ``find`` method
-(such as BeautifulSoup); add a ``# noqa: B048`` there if needed.
+(such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
+``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")`` or
+``soup.find("div", {"class": "price"})``.
 
 .. _B049:
 
@@ -631,7 +634,8 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
-either bare or dotted such as ``abc.ABCMeta``). ``_generate_next_value_`` isn't
+either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
+use ``metacls``, ``mcs`` or ``mcls``. ``_generate_next_value_`` isn't
 checked, since ``enum`` calls it as a static method even without the decorator.
 
 .. _B903:
@@ -852,17 +856,25 @@ UNRELEASED
   elsewhere in the loop's iterable, so
   ``for x in [b for a in x for b in sorted(a, key=lambda x: x)]`` is now
   reported.
+* B031: don't count ``next(group)`` as a use of the whole group, as in
+  ``first = next(group)`` followed by ``rest = list(group)``.
 * B905, B912, B913: recognize renamed builtins such as
   ``from builtins import zip as pair``.
 * B019: don't report ``__new__``, which takes the class and not an instance.
+* B031: don't report a group that a comprehension, ``dict()`` or ``[*group]``
+  replaces, e.g. ``group = [name for name, _ in group]``, as for ``list()``.
 * B902: treat classes inheriting from ``enum.EnumType``, the name of ``EnumMeta``
   since Python 3.11, as metaclasses.
 * B902: don't report ``_generate_next_value_`` in enums, which is called as a
   static method even without the decorator.
 * B018: don't report calls directly in a ``try`` or ``with`` block, such as
   ``len(x)`` in ``with pytest.raises(TypeError):``, as for operations.
+* B048: don't report calls with arguments that ``str.find()`` doesn't take, e.g.
+  ``soup.find("div", class_="price")``.
 * B042: don't report exceptions that assign their arguments to ``self.args``, e.g.
   ``self.args = (foo, bar)``.
+* B902: accept ``mcls`` as the first argument of class methods of metaclasses, as
+  used by ``abc.ABCMeta`` and ``enum.EnumType``.
 
 26.12.21
 ~~~~~~~~

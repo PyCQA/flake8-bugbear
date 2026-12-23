@@ -73,6 +73,23 @@ class OtherMeta(type):
     @classmethod
     def first_arg_mcs_allowed(mcs, value): ...
 
+    @classmethod
+    def first_arg_mcls_allowed(mcls, value): ...
+
+    def instance_method(mcls): ... # B902: 24, "'mcls'", "metaclass instance", "cls"
+
+
+# As in `abc.ABCMeta`, `enum.EnumType` and `typing._ProtocolMeta`.
+class MetaWithMcls(type):
+    def __new__(mcls, name, bases, namespace, /, **kwargs): ...
+
+    @classmethod
+    def __prepare__(mcls, name, bases): ...
+
+
+class NotAMetaclass:
+    def __new__(mcls): ... # B902: 16, "'mcls'", "class", "cls"
+
 
 def type_factory():
     return object

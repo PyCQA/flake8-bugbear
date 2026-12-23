@@ -266,6 +266,55 @@ for _, group in groupby(items):
     print(group)
     print(group)
 
+for _, group in groupby(items):
+    group = dict(group)
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = [name for name, _ in group]
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = {name for name, _ in group}
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = {name: section for name, section in group}
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = [*group]
+    print(group)
+    print(group)
+
+for section, group in groupby(items):
+    group = {"section": section, "items": [*group]}
+    print(group)
+    print(group)
+
+# These still hold the original generator
+for _, group in groupby(items):
+    group = (item for item in group)
+    print(group)  # B031: 10, "group"
+
+for section, group in groupby(items):
+    group = (section, group)
+    print(group)  # B031: 10, "group"
+
+for section, group in groupby(items):
+    group = {"section": section, "items": group}
+    print(group)  # B031: 10, "group"
+
+# The comprehension itself still uses the group
+for _, group in groupby(items):
+    print(group)
+    group = [name for name, _ in group]  # B031: 33, "group"
+    print(group)
+
 # map() is lazy, so it may still wrap the original generator
 for _, group in groupby(items):
     group = map(str, group)
@@ -317,3 +366,40 @@ def materialize_with(sorted, items):
         group = sorted(group)
         print(group)  # B031: 14, "group"
         print(group)  # B031: 14, "group"
+
+
+# next() takes a single item, so the rest of the group can still be used once
+for _, group in groupby(items):
+    first = next(group)
+    print(first, list(group))
+
+for _, group in groupby(items):
+    first = next(group, None)
+    second = next(group, None)
+    for item in group:
+        print(first, second, item)
+
+for _, group in groupby(items):
+    while (item := next(group, None)) is not None:
+        print(item)
+
+for _, group in groupby(items):
+    first = next(group)
+    print(group)
+    print(group)  # B031: 10, "group"
+
+# After the group has been consumed, next() has nothing left to take
+for _, group in groupby(items):
+    print(list(group))
+    last = next(group, None)  # B031: 16, "group"
+
+# The default is evaluated before next() takes the item
+for _, group in groupby(items):
+    first = next(group, list(group))
+    print(group)  # B031: 10, "group"
+
+
+def with_own_next(next, items):
+    for _, group in groupby(items):
+        first = next(group)
+        print(first, list(group))  # B031: 26, "group"
