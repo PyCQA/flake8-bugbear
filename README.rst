@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.23
+~~~~~~~~
+
 * B909: check for mutations when a loop stores its key in a subscript.
 * B031: treat the cases of a ``match`` statement as mutually exclusive, as for
   ``if``/``else``.
