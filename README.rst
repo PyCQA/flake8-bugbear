@@ -844,6 +844,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: check for mutations when a loop stores its key in a subscript.
 * B012: report each control statement in nested ``finally`` blocks only once.
 * B030: don't report tuples that are put together with ``+`` or ``*``, e.g.
   ``except ERRORS + (ValueError,):``.
