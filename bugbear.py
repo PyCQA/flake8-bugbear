@@ -1316,6 +1316,8 @@ class BugBearVisitor(ast.NodeVisitor):
     _b008_imports: dict[str, str | None] = field(factory=dict, init=False)
     _b008_class_imports: list[dict[str, str | None]] = field(factory=list, init=False)
     _b008_class_globals: list[set[str]] = field(factory=list, init=False)
+    # Most usages of a groupby() group on a path that left the code being checked.
+    _b031_left_usages: int = field(default=0, init=False)
     # Bare names (groupby, batched, map) already resolved for this module, keyed
     # by the module they are expected to come from.
     _bare_names: dict[tuple[str, str, bool, bool, str], bool] = field(
@@ -2771,16 +2773,17 @@ class BugBearVisitor(ast.NodeVisitor):
                     num_usages = self._check_b031_group_usage(
                         node.test, group_name, num_usages, repeated
                     )
-                    return max(
+                    leaving, staying = node.body, node.orelse
+                    if leaves[1]:
+                        leaving, staying = staying, leaving
+                    self._b031_left_usages = max(
+                        self._b031_left_usages,
                         self._check_b031_group_usages(
-                            branch if leave else [*branch, *rest],
-                            group_name,
-                            num_usages,
-                            repeated,
-                        )
-                        for branch, leave in zip(
-                            (node.body, node.orelse), leaves, strict=True
-                        )
+                            leaving, group_name, num_usages, repeated
+                        ),
+                    )
+                    return self._check_b031_group_usages(
+                        [*staying, *rest], group_name, num_usages, repeated
                     )
             num_usages = self._check_b031_group_usage(
                 node, group_name, num_usages, repeated
@@ -2789,6 +2792,35 @@ class BugBearVisitor(ast.NodeVisitor):
                 # The RHS still consumes the generator. After the assignment,
                 # a negative count marks a path where the name is reusable.
                 return -1
+        return num_usages
+
+    def _check_b031_optional_usages(
+        self,
+        code: ast.AST | list[ast.stmt],
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        """Check code that may not run to its end, such as the body of a nested loop.
+
+        What follows it can also run after a path that left it early, for example
+        with `break`, so the usages on those paths count too.
+        """
+        outer_left_usages, self._b031_left_usages = self._b031_left_usages, 0
+        if isinstance(code, list):
+            usages = self._check_b031_group_usages(
+                code, group_name, num_usages, repeated
+            )
+        else:
+            usages = self._check_b031_group_usage(
+                code, group_name, num_usages, repeated
+            )
+        num_usages = max(num_usages, usages, self._b031_left_usages)
+        if isinstance(code, list):
+            # `break` and `continue` only leave the nested loop itself.
+            self._b031_left_usages = outer_left_usages
+        else:
+            self._b031_left_usages = max(outer_left_usages, self._b031_left_usages)
         return num_usages
 
     def _check_b031_group_usage(
@@ -2841,9 +2873,8 @@ class BugBearVisitor(ast.NodeVisitor):
                 )
             # Any body reference may run once per nested loop iteration.
             # A nested loop may never run, so its assignments are not definite.
-            num_usages = max(
-                num_usages,
-                self._check_b031_group_usages(node.body, group_name, num_usages, True),
+            num_usages = self._check_b031_optional_usages(
+                node.body, group_name, num_usages, True
             )
             return self._check_b031_group_usages(
                 node.orelse, group_name, num_usages, repeated
@@ -2854,9 +2885,8 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.test, group_name, num_usages, repeated
             )
             # A while body can also consume the group on every iteration.
-            num_usages = max(
-                num_usages,
-                self._check_b031_group_usages(node.body, group_name, num_usages, True),
+            num_usages = self._check_b031_optional_usages(
+                node.body, group_name, num_usages, True
             )
             return self._check_b031_group_usages(
                 node.orelse, group_name, num_usages, repeated
@@ -2881,9 +2911,8 @@ class BugBearVisitor(ast.NodeVisitor):
         for child in children:
             # Other constructs may contain optional or deferred execution.
             # Keep usage counts, but do not assume their assignments ran.
-            num_usages = max(
-                num_usages,
-                self._check_b031_group_usage(child, group_name, num_usages, repeated),
+            num_usages = self._check_b031_optional_usages(
+                child, group_name, num_usages, repeated
             )
         return num_usages
 
@@ -3061,6 +3090,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     # Ignore any `groupby()` invocation that isn't a 2-target unpacking
                     return
 
+                self._b031_left_usages = 0
                 self._check_b031_group_usages(loop_node.body, group_name)
 
     def check_for_b048(self, node: ast.Call) -> None:

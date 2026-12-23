@@ -478,3 +478,30 @@ for key, group in groupby(items):
             raise ValueError(key)
     except ValueError:
         print(list(group))  # B031: 19, "group"
+
+# The path that leaves doesn't hide that the others have saved the group
+for key, group in groupby(items):
+    if key == "greens":
+        if items:
+            continue
+        group = list(group)
+    else:
+        group = sorted(group)
+    print(group)
+    print(group)
+
+for key, group in groupby(items):
+    if key == "greens":
+        if items:
+            print(list(group))
+            continue
+    print(list(group))
+
+# After `break` the group is used up, although the other path saves it
+for _, group in groupby(items):
+    for shopper in shoppers:
+        if shopper == "Jane":
+            print(list(group))  # B031: 23, "group"
+            break
+        group = list(group)  # B031: 21, "group"
+    print(list(group))  # B031: 15, "group"
