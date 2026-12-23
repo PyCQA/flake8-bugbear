@@ -284,9 +284,9 @@ for [name, *records] in records: # B020: 12
 for holder.names[0], value in holder.records:
     holder.records.append((holder.names[0], value)) # B909: 4
 
-# Preserve the existing behavior for unsupported non-unpacking targets.
+# A single subscript target also leaves the receiver intact.
 for holder.names[0] in holder.records:
-    holder.records.append(holder.names[0])
+    holder.records.append(holder.names[0])  # B909: 4
 
 # Annotating a write can still mutate the iterable.
 for key in registry:

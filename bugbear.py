@@ -4369,10 +4369,6 @@ class BugBearVisitor(ast.NodeVisitor):
 
         key = _to_name_str(target)
         check_subscript_assignments = target is None or key is not None
-        if not check_subscript_assignments and not isinstance(
-            node.target, (ast.Tuple, ast.List)
-        ):
-            return
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".
@@ -4389,7 +4385,8 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
 
-        # An unpacked key can be rebuilt in an index, but not in a slice.
+        # An unpacked key or a key stored in a subscript can be reused in
+        # an index. Still check slices, method calls and deletions.
         checker = B909Checker(
             name,
             key,
@@ -5306,9 +5303,14 @@ class B020NameFinder(NameFinder):
                 self.names.setdefault(name, []).extend(nodes)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        self.visit(node.body)
-        for lambda_arg in node.args.args:
-            self.names.pop(lambda_arg.arg, None)
+        # Default values are evaluated in the enclosing scope. The parameters, and
+        # any name the body assigns with `:=`, are local to the body.
+        self.visit(list(_scope_header_nodes(node)))
+        inner = type(self)()
+        inner.visit(node.body)
+        bound = _function_arg_names(node.args)
+        bound.update(_module_bound_names(ast.Expr(node.body)))
+        self._merge_unbound(inner, bound)
 
 
 @define
@@ -5334,12 +5336,6 @@ class B020AttributeFinder(B020NameFinder):
         self.paths.update(
             path for path in inner.paths if path.split(".", 1)[0] not in bound
         )
-
-    def visit_Lambda(self, node: ast.Lambda) -> None:
-        super().visit_Lambda(node)
-        for lambda_arg in node.args.args:
-            prefix = f"{lambda_arg.arg}."
-            self.paths = {path for path in self.paths if not path.startswith(prefix)}
 
 
 B005_METHODS = {"lstrip", "rstrip", "strip"}
