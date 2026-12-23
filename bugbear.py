@@ -2719,11 +2719,20 @@ class BugBearVisitor(ast.NodeVisitor):
         # Calls such as `iter(group)` or `map(f, group)` are not included: they
         # may still wrap the original generator.
         value = node.value
+        if not any(isinstance(t, ast.Name) and t.id == group_name for t in targets):
+            return False
+        if isinstance(value, (ast.ListComp, ast.SetComp, ast.DictComp)):
+            return True
+        if isinstance(value, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
+            # `[*group]` is a copy, but `[group]` holds the original generator.
+            return not any(
+                isinstance(child, ast.Name) and child.id == group_name
+                for child in ast.iter_child_nodes(value)
+            )
         return (
-            any(isinstance(t, ast.Name) and t.id == group_name for t in targets)
-            and isinstance(value, ast.Call)
+            isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
-            and value.func.id in {"list", "tuple", "set", "frozenset", "sorted"}
+            and value.func.id in {"list", "tuple", "set", "frozenset", "dict", "sorted"}
             # A parameter or module binding of that name need not build a container.
             and self._bare_name_is_from("builtins", value.func.id, module_level=True)
             and not self._is_locally_shadowed("builtins", value.func.id, value.func.id)

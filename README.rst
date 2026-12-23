@@ -859,6 +859,8 @@ UNRELEASED
 * B905, B912, B913: recognize renamed builtins such as
   ``from builtins import zip as pair``.
 * B019: don't report ``__new__``, which takes the class and not an instance.
+* B031: don't report a group that a comprehension, ``dict()`` or ``[*group]``
+  replaces, e.g. ``group = [name for name, _ in group]``, as for ``list()``.
 * B902: treat classes inheriting from ``enum.EnumType``, the name of ``EnumMeta``
   since Python 3.11, as metaclasses.
 * B902: don't report ``_generate_next_value_`` in enums, which is called as a

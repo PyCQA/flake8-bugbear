@@ -266,6 +266,55 @@ for _, group in groupby(items):
     print(group)
     print(group)
 
+for _, group in groupby(items):
+    group = dict(group)
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = [name for name, _ in group]
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = {name for name, _ in group}
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = {name: section for name, section in group}
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = [*group]
+    print(group)
+    print(group)
+
+for section, group in groupby(items):
+    group = {"section": section, "items": [*group]}
+    print(group)
+    print(group)
+
+# These still hold the original generator
+for _, group in groupby(items):
+    group = (item for item in group)
+    print(group)  # B031: 10, "group"
+
+for section, group in groupby(items):
+    group = (section, group)
+    print(group)  # B031: 10, "group"
+
+for section, group in groupby(items):
+    group = {"section": section, "items": group}
+    print(group)  # B031: 10, "group"
+
+# The comprehension itself still uses the group
+for _, group in groupby(items):
+    print(group)
+    group = [name for name, _ in group]  # B031: 33, "group"
+    print(group)
+
 # map() is lazy, so it may still wrap the original generator
 for _, group in groupby(items):
     group = map(str, group)
