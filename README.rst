@@ -438,7 +438,8 @@ which does not affect ``stacklevel``.
 .. _B031:
 
 **B031**: Using the generator returned from `itertools.groupby()` more than once will do nothing on the
-second usage. Save the result to a list if the result is needed multiple times.
+second usage. Save the result to a list if the result is needed multiple times. Taking single items with
+``next(group)`` first is fine, since the rest of the group is still there.
 
 .. _B032:
 
@@ -853,6 +854,8 @@ UNRELEASED
   elsewhere in the loop's iterable, so
   ``for x in [b for a in x for b in sorted(a, key=lambda x: x)]`` is now
   reported.
+* B031: don't count ``next(group)`` as a use of the whole group, as in
+  ``first = next(group)`` followed by ``rest = list(group)``.
 * B905, B912, B913: recognize renamed builtins such as
   ``from builtins import zip as pair``.
 * B019: don't report ``__new__``, which takes the class and not an instance.
