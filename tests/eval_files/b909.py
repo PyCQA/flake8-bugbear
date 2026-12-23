@@ -653,3 +653,37 @@ for owner in owner.rows:  # B020: 4
 
 for _key, _row in rows.items():
     rows.clear()  # B909: 4
+
+
+# A break in an inner loop doesn't end the outer one.
+for key, records in some_dict.items():
+    for record in records:
+        if record.expired:
+            del some_dict[key]  # B909: 12
+            break
+
+for elem in some_list:
+    while elem:
+        some_list.remove(elem)  # B909: 8
+        break
+
+for elem in some_list:
+    for other in elem:
+        some_list.append(other)  # B909: 8
+        break
+    else:
+        some_list.remove(elem)
+        break
+
+for elem in some_list:
+    for other in elem:
+        some_list.remove(other)
+    break
+
+
+def exit_in_inner_loop(items):
+    for elem in items:
+        items.append(elem)  # B909: 8
+        for other in elem:
+            items.remove(other)
+            return other

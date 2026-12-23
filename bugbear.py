@@ -4535,6 +4535,8 @@ class B909Checker(ast.NodeVisitor):
         self._next_block_id = 0
         # depth of active try bodies with except/except* handlers
         self._in_try_body = 0
+        # depth of loops inside the checked one, which a `break` can belong to
+        self._inner_loops = 0
         # whether the name now refers to another object than the loop's iterable
         self._iterable_rebound = False
 
@@ -4666,6 +4668,32 @@ class B909Checker(ast.NodeVisitor):
             # Check the body of a directly invoked lambda.
             self.visit(node.func.body)
 
+    def visit_For(self, node: ast.For | ast.AsyncFor | ast.While) -> None:
+        if isinstance(node, ast.While):
+            self.visit(node.test)
+        else:
+            self.visit(node.target)
+            self.visit(node.iter)
+        self._inner_loops += 1
+        self._visit_optional_block(node.body)
+        self._inner_loops -= 1
+        # a `break` in the else clause belongs to the outer loop
+        self._visit_optional_block(node.orelse)
+
+    visit_AsyncFor = visit_For
+    visit_While = visit_For
+
+    def _visit_optional_block(self, body: list[ast.stmt]) -> None:
+        """Visit a block that may not run, so leaving it only clears its mutations."""
+        iterable_rebound = self._iterable_rebound
+        outer_block = self._conditional_block
+        self._conditional_block = self._new_block()
+        self.visit(body)
+        remaining = self.mutations.pop(self._conditional_block, [])
+        self.mutations[outer_block].extend(remaining)
+        self._conditional_block = outer_block
+        self._iterable_rebound = iterable_rebound
+
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound
         self.visit(node.test)
@@ -4718,8 +4746,10 @@ class B909Checker(ast.NodeVisitor):
 
         for elem in node:
             self.visit(elem)
-            if isinstance(elem, (ast.Break, ast.Return)) or (
-                isinstance(elem, ast.Raise) and self._in_try_body == 0
+            if (
+                isinstance(elem, ast.Return)
+                or (isinstance(elem, ast.Break) and self._inner_loops == 0)
+                or (isinstance(elem, ast.Raise) and self._in_try_body == 0)
             ):
                 self.mutations[self._conditional_block].clear()
         return node

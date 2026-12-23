@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: report mutations followed by a ``break`` that only ends an inner loop,
+  such as ``for value in values:`` inside ``for values in some_dict.values():``.
+
 26.12.23
 ~~~~~~~~
 
