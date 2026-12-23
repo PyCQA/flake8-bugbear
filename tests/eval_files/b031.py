@@ -403,3 +403,78 @@ def with_own_next(next, items):
     for _, group in groupby(items):
         first = next(group)
         print(first, list(group))  # B031: 26, "group"
+
+
+# A branch that leaves the loop body can't be followed by a later use
+for key, group in groupby(items):
+    if key == "greens":
+        print(list(group))
+        continue
+    print(list(group))
+
+for key, group in groupby(items):
+    if key == "greens":
+        print(list(group))
+        continue
+    elif key == "frozen items":
+        print(tuple(group))
+        break
+    print(list(group))
+
+for key, group in groupby(items):
+    if key != "greens":
+        pass
+    else:
+        print(list(group))
+        raise ValueError(key)
+    print(list(group))
+
+
+def first_groups(items):
+    for key, group in groupby(items):
+        if key == "greens":
+            if items:
+                return list(group)
+            else:
+                return tuple(group)
+        print(list(group))
+
+
+# Repeated uses on the same path must still warn
+for key, group in groupby(items):
+    if key == "greens":
+        print(list(group))
+        print(list(group))  # B031: 19, "group"
+        continue
+    print(list(group))
+    print(list(group))  # B031: 15, "group"
+
+for _, group in groupby(items):
+    if any(group):
+        continue
+    print(list(group))  # B031: 15, "group"
+
+# Only one of the inner branches leaves
+for key, group in groupby(items):
+    if key == "greens":
+        print(list(group))
+        if items:
+            continue
+    print(list(group))  # B031: 15, "group"
+
+# `break` only leaves the nested loop
+for _, group in groupby(items):
+    for shopper in shoppers:
+        if shopper == "Jane":
+            print(list(group))  # B031: 23, "group"
+            break
+    print(list(group))  # B031: 15, "group"
+
+# The handler runs after the branch that raises
+for key, group in groupby(items):
+    try:
+        if key == "greens":
+            print(list(group))
+            raise ValueError(key)
+    except ValueError:
+        print(list(group))  # B031: 19, "group"

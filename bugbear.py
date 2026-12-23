@@ -2761,7 +2761,27 @@ class BugBearVisitor(ast.NodeVisitor):
         num_usages: int = 0,
         repeated: bool = False,
     ) -> int:
-        for node in nodes:
+        for index, node in enumerate(nodes):
+            if isinstance(node, ast.If):
+                leaves = [_always_leaves(branch) for branch in (node.body, node.orelse)]
+                if any(leaves) and not all(leaves):
+                    # The rest only runs after the branch that doesn't leave, as if
+                    # it were part of that branch.
+                    rest = nodes[index + 1 :]
+                    num_usages = self._check_b031_group_usage(
+                        node.test, group_name, num_usages, repeated
+                    )
+                    return max(
+                        self._check_b031_group_usages(
+                            branch if leave else [*branch, *rest],
+                            group_name,
+                            num_usages,
+                            repeated,
+                        )
+                        for branch, leave in zip(
+                            (node.body, node.orelse), leaves, strict=True
+                        )
+                    )
             num_usages = self._check_b031_group_usage(
                 node, group_name, num_usages, repeated
             )
@@ -4890,6 +4910,16 @@ def _dotted_name(node: ast.AST) -> str | None:
         return None
     parts.append(node.id)
     return ".".join(reversed(parts))
+
+
+def _always_leaves(body: list[ast.stmt]) -> bool:
+    """Whether `body` ends in a statement that skips whatever follows it."""
+    if not body:
+        return False
+    last = body[-1]
+    if isinstance(last, ast.If):
+        return _always_leaves(last.body) and _always_leaves(last.orelse)
+    return isinstance(last, (ast.Return, ast.Raise, ast.Continue, ast.Break))
 
 
 def _sets_own_args(fun: ast.FunctionDef) -> bool:
