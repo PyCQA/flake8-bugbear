@@ -2771,6 +2771,31 @@ class BugBearVisitor(ast.NodeVisitor):
                 return -1
         return num_usages
 
+    def _check_b031_match_usages(
+        self,
+        node: ast.Match,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        num_usages = self._check_b031_group_usage(
+            node.subject, group_name, num_usages, repeated
+        )
+        path_usages = []
+        for case in node.cases:
+            if case.guard is not None:
+                # If the guard is false, the next case is tried after it.
+                num_usages = self._check_b031_group_usage(
+                    case.guard, group_name, num_usages, repeated
+                )
+            path_usages.append(
+                self._check_b031_group_usages(
+                    case.body, group_name, num_usages, repeated
+                )
+            )
+        # Only one case can execute, or none of them if no pattern matches.
+        return max(num_usages, *path_usages)
+
     def _check_b031_group_usage(
         self,
         node: ast.AST,
@@ -2803,6 +2828,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 )
                 for branch in (node.body, node.orelse)
             )
+
+        if isinstance(node, ast.Match):
+            return self._check_b031_match_usages(node, group_name, num_usages, repeated)
 
         if isinstance(node, (ast.For, ast.AsyncFor)):
             num_usages = self._check_b031_group_usage(
