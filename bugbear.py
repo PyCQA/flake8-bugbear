@@ -2793,6 +2793,31 @@ class BugBearVisitor(ast.NodeVisitor):
                 return -1
         return num_usages
 
+    def _check_b031_match_usages(
+        self,
+        node: ast.Match,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        num_usages = self._check_b031_group_usage(
+            node.subject, group_name, num_usages, repeated
+        )
+        path_usages = []
+        for case in node.cases:
+            if case.guard is not None:
+                # If the guard is false, the next case is tried after it.
+                num_usages = self._check_b031_group_usage(
+                    case.guard, group_name, num_usages, repeated
+                )
+            path_usages.append(
+                self._check_b031_group_usages(
+                    case.body, group_name, num_usages, repeated
+                )
+            )
+        # Only one case can execute, or none of them if no pattern matches.
+        return max(num_usages, *path_usages)
+
     def _check_b031_group_usage(
         self,
         node: ast.AST,
@@ -2825,6 +2850,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 )
                 for branch in (node.body, node.orelse)
             )
+
+        if isinstance(node, ast.Match):
+            return self._check_b031_match_usages(node, group_name, num_usages, repeated)
 
         if isinstance(node, (ast.For, ast.AsyncFor)):
             num_usages = self._check_b031_group_usage(
@@ -4367,10 +4395,6 @@ class BugBearVisitor(ast.NodeVisitor):
 
         key = _to_name_str(target)
         check_subscript_assignments = target is None or key is not None
-        if not check_subscript_assignments and not isinstance(
-            node.target, (ast.Tuple, ast.List)
-        ):
-            return
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".
@@ -4387,7 +4411,8 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
 
-        # An unpacked key can be rebuilt in an index, but not in a slice.
+        # An unpacked key or a key stored in a subscript can be reused in
+        # an index. Still check slices, method calls and deletions.
         checker = B909Checker(
             name,
             key,
@@ -5304,9 +5329,14 @@ class B020NameFinder(NameFinder):
                 self.names.setdefault(name, []).extend(nodes)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        self.visit(node.body)
-        for lambda_arg in node.args.args:
-            self.names.pop(lambda_arg.arg, None)
+        # Default values are evaluated in the enclosing scope. The parameters, and
+        # any name the body assigns with `:=`, are local to the body.
+        self.visit(list(_scope_header_nodes(node)))
+        inner = type(self)()
+        inner.visit(node.body)
+        bound = _function_arg_names(node.args)
+        bound.update(_module_bound_names(ast.Expr(node.body)))
+        self._merge_unbound(inner, bound)
 
 
 @define
@@ -5332,12 +5362,6 @@ class B020AttributeFinder(B020NameFinder):
         self.paths.update(
             path for path in inner.paths if path.split(".", 1)[0] not in bound
         )
-
-    def visit_Lambda(self, node: ast.Lambda) -> None:
-        super().visit_Lambda(node)
-        for lambda_arg in node.args.args:
-            prefix = f"{lambda_arg.arg}."
-            self.paths = {path for path in self.paths if not path.startswith(prefix)}
 
 
 B005_METHODS = {"lstrip", "rstrip", "strip"}
