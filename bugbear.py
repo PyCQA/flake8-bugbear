@@ -604,6 +604,21 @@ def _directly_bound_name(node: ast.AST) -> str | None:
     return None
 
 
+def _match_capture_name(node: ast.AST) -> str | None:
+    """Name a ``match`` pattern node captures, if any."""
+    if isinstance(node, (ast.MatchAs, ast.MatchStar, ast.MatchMapping)):
+        return _directly_bound_name(node)
+    return None
+
+
+def _statements_through_with(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """``body`` and the statements of the ``with`` blocks in it."""
+    for statement in body:
+        yield statement
+        if isinstance(statement, (ast.With, ast.AsyncWith)):
+            yield from _statements_through_with(statement.body)
+
+
 def _module_bound_names(stmt: ast.stmt) -> Iterator[str]:
     """Names a module-level statement binds, without entering nested scopes."""
     stack: list[ast.AST] = [stmt]
@@ -2428,13 +2443,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 [node.body] if isinstance(node, ast.Lambda) else [*node.body]
             )
             # a function defined in this one sees its parameters and local names
-            bound_names = argnames | {
-                name.id
-                for name in itertools.chain.from_iterable(
-                    map(_scope_binding_nodes, body)
-                )
-                if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
-            }
+            scope_nodes = list(
+                itertools.chain.from_iterable(map(_scope_binding_nodes, body))
+            )
+            bound_names = (
+                argnames
+                | {
+                    name.id
+                    for name in scope_nodes
+                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+                }
+                | set(filter(None, map(_match_capture_name, scope_nodes)))
+            )
             for child in itertools.chain.from_iterable(map(ast.walk, body)):
                 if isinstance(child, FUNCTION_NODES):
                     enclosing_names[child] |= bound_names
@@ -2445,7 +2465,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 shadowed = _names_shadowed_by_nested_parameters(body)
                 errors = []
                 for name in body_nodes:
-                    if isinstance(name, ast.Name) and name.id not in argnames:
+                    if capture := _match_capture_name(name):
+                        argnames.add(capture)
+                    elif isinstance(name, ast.Name) and name.id not in argnames:
                         if isinstance(name.ctx, ast.Load):
                             if id(name) not in shadowed:
                                 errors.append(name)
@@ -2506,7 +2528,7 @@ class BugBearVisitor(ast.NodeVisitor):
         # a generator: both defer the body, so the free variables are read after
         # the loop has moved on. A decorator may stash the original as well.
         candidates: dict[str, list[ast.FunctionDef]] = {}
-        for statement in body:
+        for statement in _statements_through_with(body):
             if (
                 isinstance(statement, ast.FunctionDef)
                 and not statement.decorator_list
@@ -3199,6 +3221,10 @@ class BugBearVisitor(ast.NodeVisitor):
                     yield from names_from_assignments(child)
             if isinstance(node, loop_targets + (ast.AnnAssign, ast.AugAssign)):
                 yield from names_from_assignments(node.target)
+            if isinstance(node, ast.withitem) and node.optional_vars:
+                yield from names_from_assignments(node.optional_vars)
+            if capture := _match_capture_name(node):
+                yield capture
 
     def check_for_b904(self, node: ast.Raise) -> None:
         """Checks `raise` without `from` inside an `except` clause.

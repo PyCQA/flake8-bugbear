@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: detect closures over names bound by ``with ... as`` and by ``match``
+  patterns in a loop. A function in a ``with`` block that is only called there is
+  no longer reported if the loop defines its name once.
 * B012: report each control statement in nested ``finally`` blocks only once.
 * B030: don't report tuples that are put together with ``+`` or ``*``, e.g.
   ``except ERRORS + (ValueError,):``.
