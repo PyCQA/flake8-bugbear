@@ -596,7 +596,9 @@ the returned index explicitly instead, e.g. ``if s.find(x) != -1:`` or ``if s.fi
 This also applies when the result is only used through ``not``/``and``/``or`` or a walrus
 assignment in a condition (e.g. ``if (i := s.find(x)):``).
 This is a name-based check, so it can fire on unrelated objects that also define a ``find`` method
-(such as BeautifulSoup); add a ``# noqa: B048`` there if needed.
+(such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
+``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")`` or
+``soup.find("div", {"class": "price"})``.
 
 .. _B049:
 
@@ -860,6 +862,8 @@ UNRELEASED
   static method even without the decorator.
 * B018: don't report calls directly in a ``try`` or ``with`` block, such as
   ``len(x)`` in ``with pytest.raises(TypeError):``, as for operations.
+* B048: don't report calls with arguments that ``str.find()`` doesn't take, e.g.
+  ``soup.find("div", class_="price")``.
 * B042: don't report exceptions that assign their arguments to ``self.args``, e.g.
   ``self.args = (foo, bar)``.
 * B902: accept ``mcls`` as the first argument of class methods of metaclasses, as

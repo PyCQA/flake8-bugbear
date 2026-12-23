@@ -3011,6 +3011,7 @@ class BugBearVisitor(ast.NodeVisitor):
             isinstance(node.func, ast.Attribute)
             and node.func.attr in ("find", "rfind")
             and (node.args or node.keywords)
+            and _fits_str_find(node)
         ):
             return
         if self._is_used_as_boolean(node):
@@ -4809,6 +4810,30 @@ def _is_useless_operation(node: ast.expr) -> bool:
     return True
 
 
+def _fits_str_find(node: ast.Call) -> bool:
+    """Whether `str.find(sub[, start[, end]])` could take these arguments.
+
+    It can't in `soup.find("div", class_="x")`, `soup.find("div", {"id": "x"})` or
+    `collection.find({"id": 1})`, so those search something else than a string.
+    """
+    if len(node.args) > 3 or any(
+        keyword.arg not in B048_PARAMETERS for keyword in node.keywords
+    ):
+        return False
+    for position, arg in enumerate(node.args):
+        if isinstance(arg, ast.Starred):
+            break  # the positions of the arguments after it are unknown
+        if isinstance(arg, B048_OTHER_ARGUMENTS):
+            return False
+        # `start` and `end` are numbers or None
+        if position > 0 and (
+            isinstance(arg, ast.JoinedStr)
+            or (isinstance(arg, ast.Constant) and isinstance(arg.value, (str, bytes)))
+        ):
+            return False
+    return True
+
+
 def _lambda_defaults(node: ast.Lambda) -> list[ast.expr]:
     """The defaults of a lambda, which are evaluated when it is created."""
     return [d for d in node.args.defaults + node.args.kw_defaults if d is not None]
@@ -5294,6 +5319,20 @@ B014_REDUNDANT_EXCEPTIONS = {
         "binascii.Error",
     },
 }
+# The parameters of `str.find()`. None stands for `**kwargs`, which may hold them.
+B048_PARAMETERS = {"sub", "start", "end", None}
+# Expressions that are neither a string nor a number.
+B048_OTHER_ARGUMENTS = (
+    ast.Dict,
+    ast.DictComp,
+    ast.GeneratorExp,
+    ast.Lambda,
+    ast.List,
+    ast.ListComp,
+    ast.Set,
+    ast.SetComp,
+    ast.Tuple,
+)
 # Objects whose `__isabstractmethod__` is read-only, so `@abstractmethod` can't be
 # applied on top of them (B049).
 B049_DESCRIPTORS = {"property", "classmethod", "staticmethod"}

@@ -60,6 +60,18 @@ match needle:
 if haystack.find(needle) if needle else 0:  # B048: 3
     pass
 
+if haystack.find(needle, 1):  # B048: 3
+    pass
+
+if haystack.find(f"{needle}", None, 5):  # B048: 3
+    pass
+
+if haystack.find(*arguments):  # B048: 3
+    pass
+
+if haystack.find(needle, **bounds):  # B048: 3
+    pass
+
 # OK: both branches supply an index, not a condition.
 index = haystack.find(needle) if needle else haystack.rfind(needle)
 
@@ -101,4 +113,35 @@ print(haystack.find(needle))
 # OK: `.index()` raises instead of returning -1, and unrelated `.find()` users
 # such as BeautifulSoup are not our concern here, but a plain attribute is.
 if haystack.index(needle):
+    pass
+
+# OK: `str.find()` doesn't take these arguments, so this isn't a search in a string.
+if soup.find("div", class_="price"):
+    pass
+
+if not soup.find(id="price"):
+    pass
+
+if soup.find("div", {"class": "price"}):
+    pass
+
+if soup.find("div", "price"):
+    pass
+
+if soup.find("div", f"price-{needle}"):
+    pass
+
+if soup.find(["h1", "h2"]):
+    pass
+
+if soup.find(lambda tag: tag.name == "div"):
+    pass
+
+if collection.find({"name": needle}):
+    pass
+
+if expression.find((Column, Identifier)):
+    pass
+
+if expression.find(Column, Identifier, Placeholder, Parameter):
     pass
