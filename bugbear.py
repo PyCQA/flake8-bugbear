@@ -23,7 +23,7 @@ import pycodestyle  # type: ignore
 from attrs import define, field
 from flake8.exceptions import PluginExecutionFailed
 
-__version__ = "26.12.21"
+__version__ = "26.12.23"
 
 LOG = logging.getLogger("flake8.bugbear")
 CONTEXTFUL_NODES = (
@@ -602,6 +602,21 @@ def _directly_bound_name(node: ast.AST) -> str | None:
     if isinstance(node, ast.MatchMapping):
         return node.rest
     return None
+
+
+def _match_capture_name(node: ast.AST) -> str | None:
+    """Name a ``match`` pattern node captures, if any."""
+    if isinstance(node, (ast.MatchAs, ast.MatchStar, ast.MatchMapping)):
+        return _directly_bound_name(node)
+    return None
+
+
+def _statements_through_with(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """``body`` and the statements of the ``with`` blocks in it."""
+    for statement in body:
+        yield statement
+        if isinstance(statement, (ast.With, ast.AsyncWith)):
+            yield from _statements_through_with(statement.body)
 
 
 def _module_bound_names(stmt: ast.stmt) -> Iterator[str]:
@@ -2430,13 +2445,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 [node.body] if isinstance(node, ast.Lambda) else [*node.body]
             )
             # a function defined in this one sees its parameters and local names
-            bound_names = argnames | {
-                name.id
-                for name in itertools.chain.from_iterable(
-                    map(_scope_binding_nodes, body)
-                )
-                if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
-            }
+            scope_nodes = list(
+                itertools.chain.from_iterable(map(_scope_binding_nodes, body))
+            )
+            bound_names = (
+                argnames
+                | {
+                    name.id
+                    for name in scope_nodes
+                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+                }
+                | set(filter(None, map(_match_capture_name, scope_nodes)))
+            )
             for child in itertools.chain.from_iterable(map(ast.walk, body)):
                 if isinstance(child, FUNCTION_NODES):
                     enclosing_names[child] |= bound_names
@@ -2447,7 +2467,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 shadowed = _names_shadowed_by_nested_parameters(body)
                 errors = []
                 for name in body_nodes:
-                    if isinstance(name, ast.Name) and name.id not in argnames:
+                    if capture := _match_capture_name(name):
+                        argnames.add(capture)
+                    elif isinstance(name, ast.Name) and name.id not in argnames:
                         if isinstance(name.ctx, ast.Load):
                             if id(name) not in shadowed:
                                 errors.append(name)
@@ -2508,7 +2530,7 @@ class BugBearVisitor(ast.NodeVisitor):
         # a generator: both defer the body, so the free variables are read after
         # the loop has moved on. A decorator may stash the original as well.
         candidates: dict[str, list[ast.FunctionDef]] = {}
-        for statement in body:
+        for statement in _statements_through_with(body):
             if (
                 isinstance(statement, ast.FunctionDef)
                 and not statement.decorator_list
@@ -2823,6 +2845,31 @@ class BugBearVisitor(ast.NodeVisitor):
             self._b031_left_usages = max(outer_left_usages, self._b031_left_usages)
         return num_usages
 
+    def _check_b031_match_usages(
+        self,
+        node: ast.Match,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        num_usages = self._check_b031_group_usage(
+            node.subject, group_name, num_usages, repeated
+        )
+        path_usages = []
+        for case in node.cases:
+            if case.guard is not None:
+                # If the guard is false, the next case is tried after it.
+                num_usages = self._check_b031_group_usage(
+                    case.guard, group_name, num_usages, repeated
+                )
+            path_usages.append(
+                self._check_b031_group_usages(
+                    case.body, group_name, num_usages, repeated
+                )
+            )
+        # Only one case can execute, or none of them if no pattern matches.
+        return max(num_usages, *path_usages)
+
     def _check_b031_group_usage(
         self,
         node: ast.AST,
@@ -2855,6 +2902,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 )
                 for branch in (node.body, node.orelse)
             )
+
+        if isinstance(node, ast.Match):
+            return self._check_b031_match_usages(node, group_name, num_usages, repeated)
 
         if isinstance(node, (ast.For, ast.AsyncFor)):
             num_usages = self._check_b031_group_usage(
@@ -3249,6 +3299,10 @@ class BugBearVisitor(ast.NodeVisitor):
                     yield from names_from_assignments(child)
             if isinstance(node, loop_targets + (ast.AnnAssign, ast.AugAssign)):
                 yield from names_from_assignments(node.target)
+            if isinstance(node, ast.withitem) and node.optional_vars:
+                yield from names_from_assignments(node.optional_vars)
+            if capture := _match_capture_name(node):
+                yield capture
 
     def check_for_b904(self, node: ast.Raise) -> None:
         """Checks `raise` without `from` inside an `except` clause.
@@ -4391,10 +4445,6 @@ class BugBearVisitor(ast.NodeVisitor):
 
         key = _to_name_str(target)
         check_subscript_assignments = target is None or key is not None
-        if not check_subscript_assignments and not isinstance(
-            node.target, (ast.Tuple, ast.List)
-        ):
-            return
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".
@@ -4411,7 +4461,8 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
 
-        # An unpacked key can be rebuilt in an index, but not in a slice.
+        # An unpacked key or a key stored in a subscript can be reused in
+        # an index. Still check slices, method calls and deletions.
         checker = B909Checker(
             name,
             key,
@@ -5338,9 +5389,14 @@ class B020NameFinder(NameFinder):
                 self.names.setdefault(name, []).extend(nodes)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        self.visit(node.body)
-        for lambda_arg in node.args.args:
-            self.names.pop(lambda_arg.arg, None)
+        # Default values are evaluated in the enclosing scope. The parameters, and
+        # any name the body assigns with `:=`, are local to the body.
+        self.visit(list(_scope_header_nodes(node)))
+        inner = type(self)()
+        inner.visit(node.body)
+        bound = _function_arg_names(node.args)
+        bound.update(_module_bound_names(ast.Expr(node.body)))
+        self._merge_unbound(inner, bound)
 
 
 @define
@@ -5366,12 +5422,6 @@ class B020AttributeFinder(B020NameFinder):
         self.paths.update(
             path for path in inner.paths if path.split(".", 1)[0] not in bound
         )
-
-    def visit_Lambda(self, node: ast.Lambda) -> None:
-        super().visit_Lambda(node)
-        for lambda_arg in node.args.args:
-            prefix = f"{lambda_arg.arg}."
-            self.paths = {path for path in self.paths if not path.startswith(prefix)}
 
 
 B005_METHODS = {"lstrip", "rstrip", "strip"}

@@ -428,3 +428,86 @@ def unpacked_comprehensions(rows):
     [lambda: k for [k, v] in rows]  # B023: 13, "k"
     [lambda: rest for k, *rest in rows]  # B023: 13, "rest"
     [lambda k=k: k for [k, v] in rows]
+
+
+# names bound by `with ... as` are rebound on each iteration
+for path in ():
+    with open(path) as handle:
+        functions.append(lambda: handle)  # B023: 33, "handle"
+
+    with open(path) as (first, second):
+        functions.append(lambda: first + second)  # B023: 33, "first"# B023: 41, "second"
+
+
+async def async_with_in_loop(paths):
+    for path in paths:
+        async with open(path) as stream:
+            functions.append(lambda: stream)  # B023: 37, "stream"
+
+        async with open(path) as stream:
+
+            def read_stream():
+                return stream
+
+            read_stream()
+
+
+# names captured by match patterns are rebound on each iteration
+for value in ():
+    match value:
+        case [head, *tail]:
+            functions.append(lambda: head)  # B023: 37, "head"
+            functions.append(lambda: tail)  # B023: 37, "tail"
+        case {"k": 1, **others}:
+            functions.append(lambda: others)  # B023: 37, "others"
+        case int() as number:
+            functions.append(lambda: number)  # B023: 37, "number"
+            functions.append(lambda number=number: number)
+
+
+# a capture inside the nested function is local to it
+for value in ():
+    match value:
+        case [item]:
+            pass
+
+    def capture_again(other):
+        match other:
+            case [item]:
+                return item
+
+    def capture_outer(other):
+        match other:
+            case [item]:
+                functions.append(lambda: item)
+
+    functions.append(capture_again)
+    functions.append(capture_outer)
+
+
+# a function that is only called inside the `with` block cannot escape
+for path in ():
+    with open(path) as handle:
+
+        def read_handle():
+            return handle
+
+        read_handle()
+
+    with open(path) as outer:
+        with open(path) as inner_handle:
+
+            def read_both():
+                return outer, inner_handle
+
+            read_both()
+
+
+# still an error: the function in the `with` block escapes the iteration
+for path in ():
+    with open(path) as handle:
+
+        def read_later():
+            return handle  # B023: 19, "handle"
+
+        functions.append(read_later)

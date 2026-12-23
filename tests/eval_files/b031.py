@@ -505,3 +505,50 @@ for _, group in groupby(items):
             break
         group = list(group)  # B031: 21, "group"
     print(list(group))  # B031: 15, "group"
+
+
+# Only one case of a match statement consumes the group
+for key, group in groupby(items):
+    match key:
+        case "greens":
+            print(list(group))
+        case "frozen items":
+            print(tuple(group))
+        case _:
+            print(set(group))
+
+# Repeated uses on the same path must still warn
+for key, group in groupby(items):
+    match key:
+        case "greens":
+            print(list(group))
+            print(list(group))  # B031: 23, "group"
+        case _:
+            print(list(group))
+
+for key, group in groupby(items):
+    match key:
+        case "greens":
+            print(list(group))
+    print(list(group))  # B031: 15, "group"
+
+# The subject and the guards are evaluated before a case body
+for _, group in groupby(items):
+    match list(group):
+        case []:
+            print(list(group))  # B031: 23, "group"
+
+for key, group in groupby(items):
+    match key:
+        case "greens" if any(group):
+            pass
+        case _:
+            print(list(group))  # B031: 23, "group"
+
+# If no case matches, the name still refers to the original generator
+for key, group in groupby(items):
+    match key:
+        case "greens":
+            group = list(group)
+    print(group)
+    print(group)  # B031: 10, "group"
