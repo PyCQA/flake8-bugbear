@@ -511,3 +511,23 @@ for path in ():
             return handle  # B023: 19, "handle"
 
         functions.append(read_later)
+
+
+# `re.sub` and `re.subn` call the replacement before they return
+import re
+import re as regex
+from re import sub as re_sub
+
+for value in ():
+    re.sub("a", lambda match: value, "abc")
+    re.subn("a", repl=lambda match: value, string="abc")
+    regex.sub("a", lambda match: value, "abc")
+    re_sub("a", lambda match: value, "abc")
+
+    # still errors: not a function from `re`, or the lambda is not called here
+    registry.sub("a", lambda match: value)  # B023: 36, "value"
+
+    def replace_later(text):
+        return re.sub("a", lambda match: value, text)  # B023: 41, "value"
+
+    functions.append(replace_later)
