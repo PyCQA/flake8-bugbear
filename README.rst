@@ -848,6 +848,8 @@ UNRELEASED
   which call it before they return.
 * B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
   exception, which is raised again.
+* B901: don't report functions whose explicit ``Generator`` return type is quoted or
+  uses an import alias, such as ``import typing as t``.
 
 26.12.23
 ~~~~~~~~
