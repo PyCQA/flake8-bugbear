@@ -698,6 +698,8 @@ The ``strict=`` argument was added in Python 3.13, so don't enable this flag for
 **B912**: ``map()`` without an explicit `strict=` parameter set. ``strict=True`` causes the resulting iterator
 to raise a ``ValueError`` if the arguments are exhausted at differing lengths.
 
+Infinite iterators are excluded, as in B905_.
+
 .. _B913:
 
 **B913**: In a ``zip()`` loop with at least one retained target, one or more
@@ -846,10 +848,16 @@ UNRELEASED
 
 * B017: also check an exception passed by keyword, as in
   ``pytest.raises(expected_exception=Exception)``.
+* B912: don't report ``map()`` with an infinite iterator such as
+  ``itertools.count()``, like B905 does for ``zip()``.
+* B031: don't report a use after an ``if`` branch that already used the group but
+  ends in ``continue``, ``break``, ``return`` or ``raise``.
 * B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
   which call it before they return.
 * B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
   exception, which is raised again.
+* B909: report mutations followed by a ``break`` that only ends an inner loop,
+  such as ``for value in values:`` inside ``for values in some_dict.values():``.
 
 26.12.23
 ~~~~~~~~
