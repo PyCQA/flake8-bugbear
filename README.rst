@@ -846,6 +846,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B017: also check an exception passed by keyword, as in
+  ``pytest.raises(expected_exception=Exception)``.
 * B912: don't report ``map()`` with an infinite iterator such as
   ``itertools.count()``, like B905 does for ``zip()``.
 * B031: don't report a use after an ``if`` branch that already used the group but

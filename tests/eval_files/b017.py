@@ -93,6 +93,20 @@ class Foobar(unittest.TestCase):
         with raises((Exception,), check=lambda exc: bool(exc.args)):
             something_else()
 
+    def keyword_exception(self) -> None:
+        with self.assertRaises(expected_exception=Exception):  # B017: 8
+            something_else()
+        with pytest.raises(expected_exception=Exception):  # B017: 8
+            something_else()
+        with raises(expected_exception=(ValueError, BaseException)):  # B017: 8
+            something_else()
+        with pytest.raises(expected_exception=ValueError):
+            something_else()
+        with pytest.raises(expected_exception=Exception, match="expected"):
+            something_else()
+        with pytest.raises(expected_exception=Exception) as ex:
+            something_else()
+
     def non_context_manager_raises(self) -> None:
         self.assertRaises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)
         pytest.raises(ZeroDivisionError, lambda x, y: x / y, 1, y=0)

@@ -2253,16 +2253,20 @@ class BugBearVisitor(ast.NodeVisitor):
         """
         for item in node.items:
             item_context = item.context_expr
+            if not isinstance(item_context, ast.Call) or item.optional_vars:
+                continue
 
-            if not (
-                isinstance(item_context, ast.Call)
-                and len(item_context.args) == 1
-                and any(
-                    isinstance(exc, ast.Name)
-                    and exc.id in {"Exception", "BaseException"}
-                    for exc in _flatten_excepthandler(item_context.args[0])
-                )
-                and not item.optional_vars
+            expected = [
+                *item_context.args,
+                *(
+                    kw.value
+                    for kw in item_context.keywords
+                    if kw.arg == "expected_exception"
+                ),
+            ]
+            if len(expected) != 1 or not any(
+                isinstance(exc, ast.Name) and exc.id in {"Exception", "BaseException"}
+                for exc in _flatten_excepthandler(expected[0])
             ):
                 continue
 
