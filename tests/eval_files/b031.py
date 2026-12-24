@@ -506,6 +506,15 @@ for _, group in groupby(items):
         group = list(group)  # B031: 21, "group"
     print(list(group))  # B031: 15, "group"
 
+for _, group in groupby(items):
+    for shopper in shoppers:
+        if shopper:
+            if shopper == "Jane":
+                print(list(group))  # B031: 27, "group"
+                break
+            break
+    print(list(group))  # B031: 15, "group"
+
 
 # Only one case of a match statement consumes the group
 for key, group in groupby(items):

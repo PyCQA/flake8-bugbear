@@ -2798,12 +2798,10 @@ class BugBearVisitor(ast.NodeVisitor):
                     leaving, staying = node.body, node.orelse
                     if leaves[1]:
                         leaving, staying = staying, leaving
-                    self._b031_left_usages = max(
-                        self._b031_left_usages,
-                        self._check_b031_group_usages(
-                            leaving, group_name, num_usages, repeated
-                        ),
+                    left_usages = self._check_b031_group_usages(
+                        leaving, group_name, num_usages, repeated
                     )
+                    self._b031_left_usages = max(self._b031_left_usages, left_usages)
                     return self._check_b031_group_usages(
                         [*staying, *rest], group_name, num_usages, repeated
                     )
