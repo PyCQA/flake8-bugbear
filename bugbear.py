@@ -3726,6 +3726,8 @@ class BugBearVisitor(ast.NodeVisitor):
             and self._call_from_module(node.func, "builtins", {"map"}, unbound=True)
         ):
             return
+        if any(map(self._is_infinite_iterator, node.args[1:])):
+            return
         if not _has_explicit_strict(node):
             self.add_error("B912", node)
 
