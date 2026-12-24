@@ -94,6 +94,7 @@ B018_ARITHMETIC_OPERATORS = (
 # never calls `print`. `iter` is left out: `iter(x)` calls `x.__iter__()` right
 # away, which is what a bare `iter(x)` is usually for.
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
+B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
 B018_RAISING_BLOCKS = (
     ast.Try,
     ast.With,
@@ -2230,6 +2231,17 @@ class BugBearVisitor(ast.NodeVisitor):
             isinstance(ancestor, ast.With)
             and any(self._is_assertRaises_like(item) for item in ancestor.items)
             for ancestor in self.node_stack
+        ):
+            return
+        # An ordering or membership test raises a TypeError for types that don't
+        # support it, so directly in a `try` it may be run only to see it raise.
+        # `==` rarely raises there, and may well be a mistyped `=`.
+        statement, parent = self.node_stack[-2], self.node_stack[-3]
+        if (
+            isinstance(parent, (ast.Try, ast.TryStar))
+            and parent.handlers
+            and statement in parent.body
+            and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops)
         ):
             return
         self.add_error("B015", node)

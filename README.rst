@@ -256,6 +256,9 @@ More examples: `B014 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 **B015**: Pointless comparison. This comparison does nothing but
 waste CPU instructions. Either prepend ``assert`` or remove it.
+A ``<``, ``<=``, ``>``, ``>=``, ``in`` or ``not in`` comparison directly in
+the body of a ``try`` with an ``except`` is left alone, since it may be run
+only to see it raise.
 
 .. code-block:: python
 
@@ -860,6 +863,8 @@ UNRELEASED
   uses an import alias, such as ``import typing as t``.
 * B909: report mutations followed by a ``break`` that only ends an inner loop,
   such as ``for value in values:`` inside ``for values in some_dict.values():``.
+* B015: don't report an ordering or membership test directly in a ``try`` with an
+  ``except``, where it may be run only to see it raise.
 
 26.12.23
 ~~~~~~~~
