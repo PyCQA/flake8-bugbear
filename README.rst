@@ -846,6 +846,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't flag a lambda passed to an ``itertools`` function that is consumed right
+  away, as in ``list(itertools.takewhile(lambda ..., x))``.
 * B017: also check an exception passed by keyword, as in
   ``pytest.raises(expected_exception=Exception)``.
 * B912: don't report ``map()`` with an infinite iterator such as
