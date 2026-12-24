@@ -850,6 +850,8 @@ UNRELEASED
   which call it before they return.
 * B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
   exception, which is raised again.
+* B909: report mutations followed by a ``break`` that only ends an inner loop,
+  such as ``for value in values:`` inside ``for values in some_dict.values():``.
 
 26.12.23
 ~~~~~~~~
