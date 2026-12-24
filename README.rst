@@ -846,6 +846,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
+  exception, which is raised again.
 * B017: also check an exception passed by keyword, as in
   ``pytest.raises(expected_exception=Exception)``.
 * B912: don't report ``map()`` with an infinite iterator such as

@@ -691,9 +691,15 @@ class ExceptBaseExceptionVisitor(ast.NodeVisitor):
         """If we find a corresponding `raise` or `raise e` where e was from
         `except BaseException as e:` then we mark re_raised as True and can
         stop scanning."""
-        if node.exc is None or (
-            isinstance(node.exc, ast.Name) and node.exc.id == self.root.name
+        exc = node.exc
+        if (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Attribute)
+            and exc.func.attr == "with_traceback"
         ):
+            # `e.with_traceback(tb)` returns `e` itself
+            exc = exc.func.value
+        if node.exc is None or (isinstance(exc, ast.Name) and exc.id == self.root.name):
             self._re_raised = True
             return
         super().generic_visit(node)
