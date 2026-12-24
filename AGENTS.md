@@ -16,6 +16,12 @@
 
 ## Reviewing PRs
 
+- Only accept a PR that makes an existing check catch more real problems, removes false positives, or adds a new check in the spirit of the plugin's goals outlined in `README.rst`. Reject it otherwise, and ask the maintainer if unsure.
+- Review new PRs and those updated since the last review. For updates, check that every requested change was made.
+- Run the full test suite on the PR in a separate worktree, and check that its new tests fail with `main`'s `bugbear.py`.
+- Run `main` and the PR on edge cases beyond the PR's own tests, and look for new false positives and newly missed problems. If a report depends on runtime behaviour, run the code to confirm it.
+- For control flow changes (e.g. B031, B909), also compare both versions on randomly generated code, using a script that follows every path to work out the right answer.
+- When requesting changes, include a minimal example, the cause, a tested fix if there is one, and ask for a regression test. Say which notes don't block the merge.
 - If a README changelog conflict is the only thing blocking an approved PR, merge `main` into the contributor's branch, combine the entries under `UNRELEASED`, push, and merge once CI passes.
 
 ## Release

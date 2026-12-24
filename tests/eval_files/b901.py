@@ -3,6 +3,12 @@ Should emit:
 B901
 """
 
+import collections.abc as cabc
+import typing as t
+from collections import abc
+from collections.abc import Generator as Gen
+
+
 def broken():
     if True:
         return [1, 2, 3]  # B901 # B901: 8
@@ -107,3 +113,48 @@ def not_broken11() -> typing.Generator[str, int, float]:
 def not_broken12() -> collections.abc.Generator[str, int, float]:
     yield "x"
     return 1.0
+
+
+def not_broken13() -> "Generator[str, int, float]":
+    yield "x"
+    return 1.0
+
+
+def not_broken14() -> t.Generator[str, int, float]:
+    yield "x"
+    return 1.0
+
+
+def not_broken15() -> cabc.Generator[str, int, float]:
+    yield "x"
+    return 1.0
+
+
+def not_broken16() -> abc.Generator[str, int, float]:
+    yield "x"
+    return 1.0
+
+
+def not_broken17() -> Gen[str, int, float]:
+    yield "x"
+    return 1.0
+
+
+def not_broken18() -> "t.Generator[str, int, float]":
+    yield "x"
+    return 1.0
+
+
+def broken6() -> "Generator[str]":
+    yield "x"
+    return ["x"]  # B901 # B901: 4
+
+
+def broken7() -> "not valid[":
+    yield "x"
+    return ["x"]  # B901 # B901: 4
+
+
+def broken8() -> other.Generator[str, int, float]:
+    yield "x"
+    return 1.0  # B901 # B901: 4
