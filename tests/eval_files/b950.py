@@ -35,3 +35,7 @@
 "https://foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo.com  # noqa: F401 # type:ignore[some-code]"
 "NOT OK: https://foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo.com  # noqa" # B950: 132, 132, 79
 "NOT OK: https://foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo.com  # type: ignore" # B950: 140, 140, 79
+
+# The spaces before an ignored comment don't count
+value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # noqa
+value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # type: ignore

@@ -846,6 +846,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
+  ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
   exception, which is raised again.
 * B023: don't flag a lambda passed to an ``itertools`` function that is consumed right
