@@ -272,8 +272,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 .. _B016:
 
-**B016**: Cannot raise a literal. Did you intend to return it or raise
-an Exception?
+**B016**: Cannot raise a literal, or a string literal formatted with ``%`` or
+``.format()``. Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -849,6 +849,12 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
+  ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
+* B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
+  exception, which is raised again.
+* B023: don't flag a lambda passed to an ``itertools`` function that is consumed right
+  away, as in ``list(itertools.takewhile(lambda ..., x))``.
 * B017: also check an exception passed by keyword, as in
   ``pytest.raises(expected_exception=Exception)``.
 * B912: don't report ``map()`` with an infinite iterator such as
@@ -865,6 +871,8 @@ UNRELEASED
   such as ``for value in values:`` inside ``for values in some_dict.values():``.
 * B015: don't report an ordering or membership test directly in a ``try`` with an
   ``except``, where it may be run only to see it raise.
+* B016: also report raising a formatted string literal, as in
+  ``raise "bad value: %s" % value`` and ``raise "bad value: {}".format(value)``.
 
 26.12.23
 ~~~~~~~~

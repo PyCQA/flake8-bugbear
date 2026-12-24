@@ -39,6 +39,28 @@ CONTEXTFUL_NODES = (
 )
 FUNCTION_NODES = (ast.AsyncFunctionDef, ast.FunctionDef, ast.Lambda)
 EAGER_COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.DictComp)
+B023_ITERATOR_CONSUMERS = {
+    "all",
+    "any",
+    "dict",
+    "frozenset",
+    "list",
+    "max",
+    "min",
+    "next",
+    "set",
+    "sorted",
+    "sum",
+    "tuple",
+}
+B023_ITERTOOLS_FUNCTIONS = {
+    "accumulate",
+    "dropwhile",
+    "filterfalse",
+    "groupby",
+    "starmap",
+    "takewhile",
+}
 FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "all",
     "any",
@@ -258,7 +280,7 @@ class BugBearChecker:
             if max_doc_length is not None and lineno in doc_lines:
                 max_length = max_doc_length
             # The last line of a file may not end with a newline.
-            length = len(no_comment_line.rstrip("\r\n"))
+            length = len(no_comment_line.rstrip())
             if length > 1.1 * max_length and no_comment_line.strip():
                 # Special case long URLS and paths to follow pycodestyle.
                 # Would use the `pycodestyle.maximum_line_length` directly but
@@ -503,6 +525,12 @@ def _to_name_str(node: ast.expr | None) -> str | None:
         return None
 
 
+def _is_string(node: ast.expr) -> bool:
+    return isinstance(node, ast.JoinedStr) or (
+        isinstance(node, ast.Constant) and isinstance(node.value, str)
+    )
+
+
 def _truthy_constant_kind(node: ast.expr) -> str | None:
     """Describe a constant that is always truthy, like `"x"` or `-1`."""
     if (
@@ -692,9 +720,15 @@ class ExceptBaseExceptionVisitor(ast.NodeVisitor):
         """If we find a corresponding `raise` or `raise e` where e was from
         `except BaseException as e:` then we mark re_raised as True and can
         stop scanning."""
-        if node.exc is None or (
-            isinstance(node.exc, ast.Name) and node.exc.id == self.root.name
+        exc = node.exc
+        if (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Attribute)
+            and exc.func.attr == "with_traceback"
         ):
+            # `e.with_traceback(tb)` returns `e` itself
+            exc = exc.func.value
+        if node.exc is None or (isinstance(exc, ast.Name) and exc.id == self.root.name):
             self._re_raised = True
             return
         super().generic_visit(node)
@@ -2247,8 +2281,19 @@ class BugBearVisitor(ast.NodeVisitor):
         self.add_error("B015", node)
 
     def check_for_b016(self, node: ast.Raise) -> None:
+        exc = node.exc
+        # A formatted string is still a string: `raise "bad %s" % x` and
+        # `raise "bad {}".format(x)`.
+        if isinstance(exc, ast.BinOp) and isinstance(exc.op, ast.Mod):
+            exc = exc.left if _is_string(exc.left) else None
+        elif (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Attribute)
+            and exc.func.attr == "format"
+        ):
+            exc = exc.func.value if _is_string(exc.func.value) else None
         if isinstance(
-            node.exc,
+            exc,
             (ast.JoinedStr, ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict),
         ):
             self.add_error("B016", node)
@@ -2434,6 +2479,31 @@ class BugBearVisitor(ast.NodeVisitor):
                     for arg in (
                         *node.args[1:2],
                         *(kw.value for kw in node.keywords if kw.arg == "repl"),
+                    ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
+                # list(takewhile(lambda ...)) and the like exhaust or drop the
+                # iterator before they return
+                if (
+                    node.args
+                    and isinstance(iterator := node.args[0], ast.Call)
+                    and (
+                        consumer := self._call_from_module(
+                            node.func, "builtins", B023_ITERATOR_CONSUMERS, unbound=True
+                        )
+                    )
+                    and (
+                        function := self._call_from_module(
+                            iterator.func, "itertools", B023_ITERTOOLS_FUNCTIONS
+                        )
+                    )
+                    # the group that next() returns still calls the key function
+                    and (consumer, function) != ("next", "groupby")
+                ):
+                    for arg in (
+                        *iterator.args,
+                        *(keyword.value for keyword in iterator.keywords),
                     ):
                         if isinstance(arg, FUNCTION_NODES):
                             safe_functions.append(arg)
