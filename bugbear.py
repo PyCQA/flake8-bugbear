@@ -39,6 +39,28 @@ CONTEXTFUL_NODES = (
 )
 FUNCTION_NODES = (ast.AsyncFunctionDef, ast.FunctionDef, ast.Lambda)
 EAGER_COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.DictComp)
+B023_ITERATOR_CONSUMERS = {
+    "all",
+    "any",
+    "dict",
+    "frozenset",
+    "list",
+    "max",
+    "min",
+    "next",
+    "set",
+    "sorted",
+    "sum",
+    "tuple",
+}
+B023_ITERTOOLS_FUNCTIONS = {
+    "accumulate",
+    "dropwhile",
+    "filterfalse",
+    "groupby",
+    "starmap",
+    "takewhile",
+}
 FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "all",
     "any",
@@ -2428,6 +2450,31 @@ class BugBearVisitor(ast.NodeVisitor):
                     for arg in (
                         *node.args[1:2],
                         *(kw.value for kw in node.keywords if kw.arg == "repl"),
+                    ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
+                # list(takewhile(lambda ...)) and the like exhaust or drop the
+                # iterator before they return
+                if (
+                    node.args
+                    and isinstance(iterator := node.args[0], ast.Call)
+                    and (
+                        consumer := self._call_from_module(
+                            node.func, "builtins", B023_ITERATOR_CONSUMERS, unbound=True
+                        )
+                    )
+                    and (
+                        function := self._call_from_module(
+                            iterator.func, "itertools", B023_ITERTOOLS_FUNCTIONS
+                        )
+                    )
+                    # the group that next() returns still calls the key function
+                    and (consumer, function) != ("next", "groupby")
+                ):
+                    for arg in (
+                        *iterator.args,
+                        *(keyword.value for keyword in iterator.keywords),
                     ):
                         if isinstance(arg, FUNCTION_NODES):
                             safe_functions.append(arg)

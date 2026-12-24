@@ -531,3 +531,31 @@ for value in ():
         return re.sub("a", lambda match: value, text)  # B023: 41, "value"
 
     functions.append(replace_later)
+
+
+def itertools_consumed_in_the_iteration(limits, values, handlers):
+    import itertools
+    from itertools import dropwhile
+
+    for limit in limits:
+        print(list(itertools.takewhile(lambda v: v < limit, values)))
+        print(next(dropwhile(lambda v: v < limit, values), None))
+        print(sum(itertools.starmap(lambda a, b: a * b * limit, values)))
+        print(max(itertools.accumulate(values, func=lambda a, b: a + b * limit)))
+
+        print(list(itertools.groupby(values, lambda v: v // limit)))
+
+        # the group that next() returns calls the key function when it is read
+        handlers.append(next(itertools.groupby(values, lambda v: v // limit)))  # B023: 70, "limit"
+        # the iterator can outlive the iteration
+        handlers.append(itertools.takewhile(lambda v: v < limit, values))  # B023: 58, "limit"
+        handlers.append(list(map(str, [lambda: limit])))  # B023: 47, "limit"
+        # the lambda itself is an item of the list
+        print(list(itertools.chain([lambda: limit])))  # B023: 44, "limit"
+
+
+def itertools_consumer_is_not_the_builtin(limits, values, list):
+    import itertools
+
+    for limit in limits:
+        list(itertools.takewhile(lambda v: v < limit, values))  # B023: 47, "limit"
