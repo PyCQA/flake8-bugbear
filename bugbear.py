@@ -3360,18 +3360,33 @@ class BugBearVisitor(ast.NodeVisitor):
 
         # If the user explicitly wrote the 3-argument version of Generator as the
         # return annotation, they probably know what they were doing.
+        returns = node.returns
+        if isinstance(returns, ast.Constant) and isinstance(returns.value, str):
+            try:
+                returns = ast.parse(returns.value.strip(), mode="eval").body
+            except (SyntaxError, ValueError):  # ValueError: null bytes on 3.11
+                pass
         if (
-            node.returns is not None
-            and isinstance(node.returns, ast.Subscript)
+            isinstance(returns, ast.Subscript)
+            and isinstance(returns.slice, ast.Tuple)
+            and len(returns.slice.elts) == 3
             and (
-                is_name(node.returns.value, "Generator")
-                or is_name(node.returns.value, "typing.Generator")
-                or is_name(node.returns.value, "collections.abc.Generator")
+                is_name(returns.value, "Generator")
+                # "collections.abc.Generator", or "abc.Generator" if imported so
+                or (
+                    isinstance(returns.value, ast.Attribute)
+                    and returns.value.attr == "Generator"
+                    and self._call_from_module(
+                        returns.value.value, "collections", {"abc"}
+                    )
+                )
+                or self._call_from_module(returns.value, "typing", {"Generator"})
+                or self._call_from_module(
+                    returns.value, "collections.abc", {"Generator"}
+                )
             )
         ):
-            slice = node.returns.slice
-            if isinstance(slice, ast.Tuple) and len(slice.elts) == 3:
-                return
+            return
 
         has_yield = False
         return_node = None
