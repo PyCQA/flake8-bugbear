@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B017: also check an exception passed by keyword, as in
+  ``pytest.raises(expected_exception=Exception)``.
 * B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
   which call it before they return.
 * B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
