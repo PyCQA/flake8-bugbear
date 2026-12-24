@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't flag a lambda passed to an ``itertools`` function that is consumed right
+  away, as in ``list(itertools.takewhile(lambda ..., x))``.
 * B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
   which call it before they return.
 * B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
