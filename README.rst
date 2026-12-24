@@ -846,6 +846,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
+  exception, which is raised again.
 * B023: don't flag a lambda passed to an ``itertools`` function that is consumed right
   away, as in ``list(itertools.takewhile(lambda ..., x))``.
 * B017: also check an exception passed by keyword, as in
