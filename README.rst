@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
+  which call it before they return.
+
 26.12.23
 ~~~~~~~~
 
