@@ -92,3 +92,41 @@ with raises:
     a == b  # B015: 4
 
 a == b  # B015: 0
+
+# An ordering or membership test may be run only to see it raise.
+try:
+    a < b
+except TypeError:
+    pass
+
+try:
+    a not in b
+except TypeError:
+    pass
+
+try:
+    a == b < c
+except TypeError:
+    pass
+
+# An equality test there is more likely to be a mistyped assignment.
+try:
+    a == int(b)  # B015: 4
+except ValueError:
+    pass
+
+# Nothing catches the error here, or the comparison isn't directly in the body.
+try:
+    a < b  # B015: 4
+finally:
+    pass
+
+try:
+    if condition:
+        a < b  # B015: 8
+except TypeError:
+    a < b  # B015: 4
+else:
+    a < b  # B015: 4
+finally:
+    a < b  # B015: 4
