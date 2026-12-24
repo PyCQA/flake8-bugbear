@@ -22,6 +22,24 @@ finally:
 
 try:
     raise ValueError
+except TypeError as err:
+    # `with_traceback()` returns the same exception, so there is nothing to chain
+    raise err.with_traceback(None)
+except KeyError as err:
+    try:
+        cleanup()
+    except OSError:
+        raise err.with_traceback(err.__traceback__.tb_next)
+except ValueError as err:
+    if "abc":
+        raise ValueError("new").with_traceback(err.__traceback__) # B904: 8, ""
+    elif "def":
+        new = ValueError("new")
+        raise new.with_traceback(err.__traceback__) # B904: 8, ""
+    raise err.copy() # B904: 4, ""
+
+try:
+    raise ValueError
 except ValueError:
     # should not emit, since we are not raising something
     def proxy():

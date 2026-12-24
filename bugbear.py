@@ -2411,6 +2411,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     safe_functions.append(node.func)
 
+                # re.sub() and re.subn() call the replacement before they return
+                if self._call_from_module(node.func, "re", {"sub", "subn"}):
+                    for arg in (
+                        *node.args[1:2],
+                        *(kw.value for kw in node.keywords if kw.arg == "repl"),
+                    ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
                 # check for key=
                 for keyword in node.keywords:
                     if keyword.arg == "key" and isinstance(
@@ -3261,11 +3270,22 @@ class BugBearVisitor(ast.NodeVisitor):
         earlier error, or suppress it with `raise ... from None`.  See
         https://docs.python.org/3/tutorial/errors.html#exception-chaining
         """
+        handlers = [n for n in self.node_stack if isinstance(n, ast.ExceptHandler)]
+        exc = node.exc
+        if (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Attribute)
+            and exc.func.attr == "with_traceback"
+            and isinstance(exc.func.value, ast.Name)
+            and any(handler.name == exc.func.value.id for handler in handlers)
+        ):
+            # `err.with_traceback(tb)` returns the caught `err` itself
+            return
         if (
             node.cause is None
-            and node.exc is not None
-            and not (isinstance(node.exc, ast.Name) and node.exc.id.islower())
-            and any(isinstance(n, ast.ExceptHandler) for n in self.node_stack)
+            and exc is not None
+            and not (isinstance(exc, ast.Name) and exc.id.islower())
+            and handlers
         ):
             self.add_error("B904", node, self.in_trystar)
 
