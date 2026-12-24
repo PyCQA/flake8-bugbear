@@ -109,3 +109,13 @@ except (SystemExit, KeyboardInterrupt):
         raise  # doesn't re-raise the exit exceptions
 except BaseException:  # bad # B036: 0
     pass
+
+try:
+    pass
+except BaseException as e:
+    raise e.with_traceback(None)  # ok - with_traceback() returns the same exception
+
+try:
+    pass
+except BaseException as e:  # bad - raises a new exception # B036: 0
+    raise ValueError().with_traceback(e.__traceback__) from e
