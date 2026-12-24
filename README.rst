@@ -844,6 +844,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B031: don't report a use after an ``if`` branch that already used the group but
+  ends in ``continue``, ``break``, ``return`` or ``raise``.
 * B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
   which call it before they return.
 * B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
