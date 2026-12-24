@@ -2411,6 +2411,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     safe_functions.append(node.func)
 
+                # re.sub() and re.subn() call the replacement before they return
+                if self._call_from_module(node.func, "re", {"sub", "subn"}):
+                    for arg in (
+                        *node.args[1:2],
+                        *(kw.value for kw in node.keywords if kw.arg == "repl"),
+                    ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
                 # check for key=
                 for keyword in node.keywords:
                     if keyword.arg == "key" and isinstance(
