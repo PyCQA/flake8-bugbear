@@ -2453,12 +2453,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 if (
                     node.args
                     and isinstance(iterator := node.args[0], ast.Call)
-                    and self._call_from_module(
-                        node.func, "builtins", B023_ITERATOR_CONSUMERS, unbound=True
+                    and (
+                        consumer := self._call_from_module(
+                            node.func, "builtins", B023_ITERATOR_CONSUMERS, unbound=True
+                        )
                     )
-                    and self._call_from_module(
-                        iterator.func, "itertools", B023_ITERTOOLS_FUNCTIONS
+                    and (
+                        function := self._call_from_module(
+                            iterator.func, "itertools", B023_ITERTOOLS_FUNCTIONS
+                        )
                     )
+                    # the group that next() returns still calls the key function
+                    and (consumer, function) != ("next", "groupby")
                 ):
                     for arg in (
                         *iterator.args,

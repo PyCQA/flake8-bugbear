@@ -543,6 +543,10 @@ def itertools_consumed_in_the_iteration(limits, values, handlers):
         print(sum(itertools.starmap(lambda a, b: a * b * limit, values)))
         print(max(itertools.accumulate(values, func=lambda a, b: a + b * limit)))
 
+        print(list(itertools.groupby(values, lambda v: v // limit)))
+
+        # the group that next() returns calls the key function when it is read
+        handlers.append(next(itertools.groupby(values, lambda v: v // limit)))  # B023: 70, "limit"
         # the iterator can outlive the iteration
         handlers.append(itertools.takewhile(lambda v: v < limit, values))  # B023: 58, "limit"
         handlers.append(list(map(str, [lambda: limit])))  # B023: 47, "limit"
