@@ -687,3 +687,34 @@ def exit_in_inner_loop(items):
         for other in elem:
             items.remove(other)
             return other
+
+
+# The usual ways to leave two loops at once.
+for elem in some_list:
+    for other in elem:
+        if other.bad:
+            some_list.remove(elem)
+            break
+    else:
+        continue
+    break
+
+
+def return_after_inner_loop(items):
+    for elem in items:
+        for other in elem:
+            if other.bad:
+                items.remove(elem)
+                break
+        else:
+            continue
+        return elem
+
+
+for elem in some_list:
+    for other in elem:
+        if other.bad:
+            some_list.remove(elem)  # B909: 12
+            break
+    else:
+        break

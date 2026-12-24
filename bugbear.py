@@ -4687,10 +4687,11 @@ class B909Checker(ast.NodeVisitor):
         """Visit a block that may not run, so leaving it only clears its mutations."""
         iterable_rebound = self._iterable_rebound
         outer_block = self._conditional_block
-        self._conditional_block = self._new_block()
+        self._conditional_block = first_block = self._new_block()
         self.visit(body)
-        remaining = self.mutations.pop(self._conditional_block, [])
-        self.mutations[outer_block].extend(remaining)
+        # Execution continues after the loop from any branch that didn't exit.
+        for block in [b for b in self.mutations if b >= first_block]:
+            self.mutations[outer_block].extend(self.mutations.pop(block))
         self._conditional_block = outer_block
         self._iterable_rebound = iterable_rebound
 
