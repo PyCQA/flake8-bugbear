@@ -524,6 +524,12 @@ def _to_name_str(node: ast.expr | None) -> str | None:
         return None
 
 
+def _is_string(node: ast.expr) -> bool:
+    return isinstance(node, ast.JoinedStr) or (
+        isinstance(node, ast.Constant) and isinstance(node.value, str)
+    )
+
+
 def _truthy_constant_kind(node: ast.expr) -> str | None:
     """Describe a constant that is always truthy, like `"x"` or `-1`."""
     if (
@@ -2263,8 +2269,19 @@ class BugBearVisitor(ast.NodeVisitor):
         self.add_error("B015", node)
 
     def check_for_b016(self, node: ast.Raise) -> None:
+        exc = node.exc
+        # A formatted string is still a string: `raise "bad %s" % x` and
+        # `raise "bad {}".format(x)`.
+        if isinstance(exc, ast.BinOp) and isinstance(exc.op, ast.Mod):
+            exc = exc.left if _is_string(exc.left) else None
+        elif (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Attribute)
+            and exc.func.attr == "format"
+        ):
+            exc = exc.func.value if _is_string(exc.func.value) else None
         if isinstance(
-            node.exc,
+            exc,
             (ast.JoinedStr, ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict),
         ):
             self.add_error("B016", node)

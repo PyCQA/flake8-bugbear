@@ -269,8 +269,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 .. _B016:
 
-**B016**: Cannot raise a literal. Did you intend to return it or raise
-an Exception?
+**B016**: Cannot raise a literal, or a string literal formatted with ``%`` or
+``.format()``. Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -866,6 +866,8 @@ UNRELEASED
   uses an import alias, such as ``import typing as t``.
 * B909: report mutations followed by a ``break`` that only ends an inner loop,
   such as ``for value in values:`` inside ``for values in some_dict.values():``.
+* B016: also report raising a formatted string literal, as in
+  ``raise "bad value: %s" % value`` and ``raise "bad value: {}".format(value)``.
 
 26.12.23
 ~~~~~~~~
