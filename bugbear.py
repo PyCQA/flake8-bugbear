@@ -3261,11 +3261,22 @@ class BugBearVisitor(ast.NodeVisitor):
         earlier error, or suppress it with `raise ... from None`.  See
         https://docs.python.org/3/tutorial/errors.html#exception-chaining
         """
+        handlers = [n for n in self.node_stack if isinstance(n, ast.ExceptHandler)]
+        exc = node.exc
+        if (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Attribute)
+            and exc.func.attr == "with_traceback"
+            and isinstance(exc.func.value, ast.Name)
+            and any(handler.name == exc.func.value.id for handler in handlers)
+        ):
+            # `err.with_traceback(tb)` returns the caught `err` itself
+            return
         if (
             node.cause is None
-            and node.exc is not None
-            and not (isinstance(node.exc, ast.Name) and node.exc.id.islower())
-            and any(isinstance(n, ast.ExceptHandler) for n in self.node_stack)
+            and exc is not None
+            and not (isinstance(exc, ast.Name) and exc.id.islower())
+            and handlers
         ):
             self.add_error("B904", node, self.in_trystar)
 

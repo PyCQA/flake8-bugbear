@@ -844,6 +844,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B904: don't report ``raise err.with_traceback(tb)`` if ``err`` is the caught
+  exception, which is raised again.
+
 26.12.23
 ~~~~~~~~
 
