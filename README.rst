@@ -849,6 +849,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B024, B027: recognize import aliases for ``abc`` and its names, such as
+  ``from abc import abstractmethod as abstract``.
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
   ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught

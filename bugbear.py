@@ -61,6 +61,12 @@ B023_ITERTOOLS_FUNCTIONS = {
     "starmap",
     "takewhile",
 }
+ABC_ABSTRACT_DECORATORS = {
+    "abstractclassmethod",
+    "abstractmethod",
+    "abstractproperty",
+    "abstractstaticmethod",
+}
 FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "all",
     "any",
@@ -2740,16 +2746,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 return value.arg == "metaclass" and is_abc_class(value.value, "ABCMeta")
             # class foo(ABC)
             # class foo(abc.ABC)
+            # and the same through an import alias
             return (isinstance(value, ast.Name) and value.id == name) or (
-                isinstance(value, ast.Attribute)
-                and value.attr == name
-                and isinstance(value.value, ast.Name)
-                and value.value.id == "abc"
+                isinstance(value, ast.expr)
+                and self._call_from_module(value, "abc", {name}) is not None
             )
 
         def is_abstract_decorator(expr: ast.expr) -> bool:
-            return (isinstance(expr, ast.Name) and expr.id[:8] == "abstract") or (
-                isinstance(expr, ast.Attribute) and expr.attr[:8] == "abstract"
+            return (
+                (isinstance(expr, ast.Name) and expr.id[:8] == "abstract")
+                or (isinstance(expr, ast.Attribute) and expr.attr[:8] == "abstract")
+                or self._call_from_module(expr, "abc", ABC_ABSTRACT_DECORATORS)
+                is not None
             )
 
         def is_overload(expr: ast.expr) -> bool:
