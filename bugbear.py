@@ -1350,6 +1350,9 @@ class BugBearVisitor(ast.NodeVisitor):
 
     NODE_WINDOW_SIZE = 4
     _b023_seen: set[ast.Name] = field(factory=set, init=False)
+    # Lambdas whose defaults were already checked as part of an enclosing
+    # function or ContextVar default, so they are not checked again.
+    _b006_checked_lambdas: set[int] = field(factory=set, init=False)
     _closure_reads_cache: dict[int, set[str]] = field(factory=dict, init=False)
     _symtable_root: Any = field(default=False, init=False)
     _b023_scopes: dict[
@@ -1825,6 +1828,13 @@ class BugBearVisitor(ast.NodeVisitor):
         elif self._b008_in_direct_module_class_child() and imports is not None:
             self._b008_shadow_bindings((node.name,), imports)
 
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        # A lambda's defaults are evaluated when the lambda is created and
+        # shared between calls, just like a function's defaults.
+        if id(node) not in self._b006_checked_lambdas:
+            self.check_for_b006_and_b008(node)
+        self.generic_visit(node)
+
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self.check_for_b903(node)
         is_module_class = self._b008_in_direct_module_child()
@@ -2051,9 +2061,27 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B005", node)
 
     def check_for_b006_and_b008(
-        self, node: ast.FunctionDef | ast.AsyncFunctionDef
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
     ) -> None:
-        imported_names = self._b008_function_imports()
+        if isinstance(node, ast.Lambda):
+            # The defaults are evaluated in the enclosing scope. Only a
+            # module or module-level class scope has tracked imports; a
+            # lambda nested in a function default is checked with that
+            # function's imports instead and never reaches this branch.
+            enclosing = [context.node for context in self.contexts[:-1]]
+            if len(enclosing) == 1 and isinstance(enclosing[0], ast.Module):
+                imported_names = self._b008_imports
+            elif (
+                len(enclosing) == 2
+                and isinstance(enclosing[0], ast.Module)
+                and isinstance(enclosing[1], ast.ClassDef)
+                and self._b008_class_imports
+            ):
+                imported_names = self._b008_class_imports[-1]
+            else:
+                imported_names = None
+        else:
+            imported_names = self._b008_function_imports()
         if not self.b008_b039_extend_immutable_calls:
             imported_names = None
         visitor = FunctionDefDefaultsVisitor(
@@ -2065,6 +2093,7 @@ class BugBearVisitor(ast.NodeVisitor):
         for default in node.args.defaults + node.args.kw_defaults:
             if default is not None:
                 visitor.visit(default)
+        self._b006_checked_lambdas.update(visitor.lambda_ids)
         self.errors.extend(visitor.errors)
 
     def check_for_b039(self, node: ast.Call) -> None:
@@ -2087,6 +2116,7 @@ class BugBearVisitor(ast.NodeVisitor):
             self.b008_b039_extend_immutable_calls,
         )
         visitor.visit(kw.value)
+        self._b006_checked_lambdas.update(visitor.lambda_ids)
         self.errors.extend(visitor.errors)
 
     def check_for_b007(self, node: ast.For | ast.AsyncFor) -> None:
@@ -5417,6 +5447,7 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
             setattr(self, f"visit_{node}", self.visit_mutable_literal_or_comprehension)
         self.errors: list[error] = []
         self.arg_depth = 0
+        self.lambda_ids: set[int] = set()
         super().__init__()
 
     def visit_mutable_literal_or_comprehension(self, node: ast.expr) -> None:
@@ -5484,10 +5515,17 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:  # noqa: B906
+        self.lambda_ids.add(id(node))
+        # The lambda's own defaults are top-level defaults of the lambda,
+        # however deeply the lambda itself is nested in another default,
+        # so a mutable literal there is a B006 like in a function.
+        outer_depth = self.arg_depth
+        self.arg_depth = 0
         self.visit(node.args.defaults)
         self.visit(
             [default for default in node.args.kw_defaults if default is not None]
         )
+        self.arg_depth = outer_depth
 
     def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
         self.visit(node.generators[0].iter)

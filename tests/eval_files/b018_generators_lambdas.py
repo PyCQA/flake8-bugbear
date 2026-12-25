@@ -33,8 +33,8 @@ def evaluated_right_away(record, refresh):
     # the first iterable of a generator expression and the defaults of a lambda
     # are evaluated right away, so a call in them still runs
     (x for x in refresh())
-    lambda arg=record(): None
-    lambda *, arg=record(): None
+    lambda arg=record(): None  # B008: 15
+    lambda *, arg=record(): None  # B008: 18
 
 
 async def awaited_right_away(refresh, pending):

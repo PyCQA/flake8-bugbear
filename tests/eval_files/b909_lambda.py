@@ -8,4 +8,4 @@ for _item in items:
     (lambda: items.append(0))()  # B909: 13
 
     # Even if the body is deferred, defaults execute at definition time.
-    callbacks.append(lambda value=items.pop(): value)  # B909: 34
+    callbacks.append(lambda value=items.pop(): value)  # B008: 34 # B909: 34

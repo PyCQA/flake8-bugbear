@@ -849,6 +849,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B006 and B008: also check the defaults of a ``lambda``, which are evaluated
+  when the lambda is created and shared between calls, as in
+  ``lambda a=[]: a``.
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
   ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
