@@ -149,3 +149,44 @@ class BareEnumType(EnumType):
 # reported, as a metaclass instance method expecting cls.
 class DottedMetaWarnings(abc.ABCMeta):
     def __init__(self, name, bases, d): ... # B902: 17, "'self'", "metaclass instance", "cls"
+
+
+class UnderscoreFirstArgsAllowed:
+    def instance_method(_self, value): ...
+
+    @classmethod
+    def class_method(_cls, value): ...
+
+    def __new__(_cls, *args, **kwargs): ...
+
+    def __init_subclass__(_cls, **kwargs): ...
+
+
+class MetaclassUnderscoreArg(type):
+    @classmethod
+    def class_method(_metacls, value): ...
+
+
+class NewWithMetaclsOnRegularClass:
+    def __new__(metacls, *args, **kwargs): ...
+
+
+class SubclassHookSubclsArg:
+    def __init_subclass__(subcls, **kwargs): ...
+
+
+class SubclassHookSubmetaclsArg:
+    def __init_subclass__(submetacls, **kwargs): ...
+
+
+class FirstArgStillWarns:
+    def instance_method_with_underscore_cls(_cls): ... # B902: 44, "'_cls'", "instance", "self"
+
+    @classmethod
+    def class_method_with_underscore_self(_self): ... # B902: 42, "'_self'", "class", "cls"
+
+    def __new__(subself, *args, **kwargs): ... # B902: 16, "'subself'", "class", "cls"
+
+
+class SubclassHookStillWarns:
+    def __init_subclass__(subself, **kwargs): ... # B902: 26, "'subself'", "class", "cls"

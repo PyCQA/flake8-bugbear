@@ -638,8 +638,12 @@ instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
 either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
-use ``metacls``, ``mcs`` or ``mcls``. ``_generate_next_value_`` isn't
-checked, since ``enum`` calls it as a static method even without the decorator.
+use ``metacls``, ``mcs`` or ``mcls``. An underscore-prefixed version of an
+accepted name (such as ``_self`` or ``_cls``) is also accepted, ``subcls`` and
+``submetacls`` are accepted for ``__init_subclass__``, and ``metacls`` is
+accepted for ``__new__`` even when ``type`` isn't an explicit base.
+``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
+method even without the decorator.
 
 .. _B903:
 
@@ -849,6 +853,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B902: accept underscore-prefixed canonical first arguments (such as ``_self``
+  or ``_cls``), ``metacls`` for ``__new__`` on classes without an explicit
+  metaclass base, and ``subcls`` or ``submetacls`` for ``__init_subclass__`` (#33).
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
   ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
