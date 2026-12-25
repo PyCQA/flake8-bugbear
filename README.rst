@@ -849,6 +849,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: don't report a mutation followed by ``break`` or ``return`` inside a
+  ``with`` or ``match`` block.
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
   ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
