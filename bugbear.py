@@ -4858,10 +4858,16 @@ class B909Checker(ast.NodeVisitor):
         iterable_rebound = self._iterable_rebound
         for item in node.items:
             self.visit(item)
-        # the context manager may swallow an exception, so a `raise` may not exit
-        self._in_try_body += 1
+        # these context managers swallow an exception, so a `raise` may not exit
+        swallows = any(
+            isinstance(item.context_expr, ast.Call)
+            and (_to_name_str(item.context_expr.func) or "").rpartition(".")[2]
+            in {"suppress", "raises", "assertRaises", "assertRaisesRegex"}
+            for item in node.items
+        )
+        self._in_try_body += swallows
         self.visit(node.body)
-        self._in_try_body -= 1
+        self._in_try_body -= swallows
         self._iterable_rebound = iterable_rebound
 
     visit_AsyncWith = visit_With

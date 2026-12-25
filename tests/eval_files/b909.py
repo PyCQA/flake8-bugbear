@@ -770,3 +770,10 @@ for elem in some_list:
     with contextlib.suppress(ValueError):
         some_list.remove(elem)  # B909: 8
         raise ValueError
+
+# Most context managers don't swallow an exception, so the `raise` leaves the loop.
+for x in items:
+    with lock:
+        if x.bad:
+            items.remove(x)
+            raise ValueError
