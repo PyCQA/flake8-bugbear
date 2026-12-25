@@ -325,6 +325,7 @@ which is an unassigned tuple. Simply remove the comma to clear the error.
 retain instance references, preventing garbage collection. This is also checked
 on ``async def`` methods, where ``alru_cache`` is typically used. Class methods,
 static methods and ``__new__`` don't take an instance, so they aren't reported.
+Neither are methods of enums, whose members live as long as the class anyway.
 
 .. code-block:: python
 
@@ -873,6 +874,8 @@ UNRELEASED
   ``except``, where it may be run only to see it raise.
 * B016: also report raising a formatted string literal, as in
   ``raise "bad value: %s" % value`` and ``raise "bad value: {}".format(value)``.
+* B019: don't report methods of classes inheriting from ``enum.Enum`` or another
+  ``enum`` base, whose members live as long as the class.
 
 26.12.23
 ~~~~~~~~

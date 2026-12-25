@@ -77,6 +77,7 @@ FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "str",
     "tuple",
 )
+B019_ENUM_BASES = {"Enum", "IntEnum", "StrEnum", "ReprEnum", "Flag", "IntFlag"}
 B042_EXCEPTION_SUFFIXES = ("Exception", "Error", "Warning", "ExceptionGroup")
 B042_NON_EXCEPTION_BASES = frozenset({
     "object",
@@ -2347,6 +2348,13 @@ class BugBearVisitor(ast.NodeVisitor):
 
         # `__new__` takes the class, not an instance, just like a classmethod.
         if node.name == "__new__":
+            return
+
+        # The class of an enum keeps its members alive, with or without a cache.
+        if any(
+            self._call_from_module(base, "enum", B019_ENUM_BASES, unbound=True)
+            for base in self.contexts[-1].node.bases
+        ):
             return
 
         for decorator in node.decorator_list:
