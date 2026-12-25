@@ -4538,6 +4538,18 @@ class BugBearVisitor(ast.NodeVisitor):
         iterable = node.iter
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = node.target
+        # `enumerate(x)` reads `x` lazily, it does not copy it
+        enumerated = False
+        if (
+            isinstance(iterable, ast.Call)
+            and iterable.args
+            and self._call_from_module(
+                iterable.func, "builtins", {"enumerate"}, unbound=True
+            )
+        ):
+            enumerated = True
+            iterable = iterable.args[0]
+            target = None
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
         if (
             isinstance(iterable, ast.Call)
@@ -4565,7 +4577,10 @@ class BugBearVisitor(ast.NodeVisitor):
             return
 
         key = _to_name_str(target)
-        check_subscript_assignments = target is None or key is not None
+        # `x[index] = ...` with the index of `enumerate(x)` replaces an item
+        check_subscript_assignments = not enumerated and (
+            target is None or key is not None
+        )
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".
