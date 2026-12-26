@@ -3568,6 +3568,31 @@ class BugBearVisitor(ast.NodeVisitor):
             return cls.find_decorator_name(d.func)
         return None
 
+    def _b902_is_metaclass(
+        self, node: ast.ClassDef, seen: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether ``node`` inherits from a known metaclass.
+
+        A base defined in this module is resolved through its own bases.
+        """
+        for base in node.bases:
+            if isinstance(base, ast.Attribute):
+                if base.attr in B902_METACLASS_BASES:
+                    return True
+            elif isinstance(base, ast.Name):
+                if base.id in B902_METACLASS_BASES:
+                    return True
+                if base.id in seen:
+                    continue
+                local = self._module_class_defs().get(base.id)
+                if (
+                    local is not None
+                    and not self._is_locally_shadowed("builtins", base.id, base.id)
+                    and self._b902_is_metaclass(local, seen | {base.id})
+                ):
+                    return True
+        return False
+
     def check_for_b902(  # noqa: C901 (too complex)
         self, node: ast.FunctionDef | ast.AsyncFunctionDef
     ) -> None:
@@ -3600,15 +3625,7 @@ class BugBearVisitor(ast.NodeVisitor):
             # `enum` calls this as a static method, with or without the decorator.
             return
 
-        bases = {
-            b.id if isinstance(b, ast.Name) else b.attr
-            for b in cls.bases
-            if isinstance(b, (ast.Name, ast.Attribute))
-        }
-        if any(
-            basetype in bases
-            for basetype in ("type", "ABCMeta", "EnumMeta", "EnumType")
-        ):
+        if self._b902_is_metaclass(cls):
             if is_classmethod(decorators):
                 expected_first_args = B902_METACLS
                 kind = "metaclass class"
@@ -3626,8 +3643,8 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.name == "__init_subclass__":
             expected_first_args = expected_first_args + ["subcls", "submetacls"]
         elif node.name == "__new__" and kind == "class":
-            # Metaclasses inherited through an indirect base aren't listed in
-            # `bases`, yet their `__new__` often names the class `metacls`.
+            # A metaclass whose base is imported from another module isn't
+            # recognized, yet its `__new__` often names the class `metacls`.
             expected_first_args = expected_first_args + ["metacls"]
 
         allowed_first_args = set(expected_first_args) | {
@@ -5791,6 +5808,7 @@ B048_OTHER_ARGUMENTS = (
 B049_DESCRIPTORS = {"property", "classmethod", "staticmethod"}
 B049_PROPERTY_ACCESSORS = {"setter", "getter", "deleter"}
 B902_IMPLICIT_CLASSMETHODS = {"__new__", "__init_subclass__", "__class_getitem__"}
+B902_METACLASS_BASES = {"type", "ABCMeta", "EnumMeta", "EnumType"}
 B902_SELF = ["self"]  # it's a list because the first is preferred
 B902_CLS = ["cls", "klass"]  # ditto.
 B902_METACLS = ["metacls", "metaclass", "typ", "mcs", "mcls"]  # ditto.
