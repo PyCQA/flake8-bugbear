@@ -67,6 +67,13 @@ ABC_ABSTRACT_DECORATORS = {
     "abstractproperty",
     "abstractstaticmethod",
 }
+# Position of the function that each method calls
+B023_UNITTEST_METHODS = {
+    "assertRaises": 1,
+    "assertRaisesRegex": 2,
+    "assertWarns": 1,
+    "assertWarnsRegex": 2,
+}
 FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "all",
     "any",
@@ -83,6 +90,7 @@ FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "str",
     "tuple",
 )
+B019_ENUM_BASES = {"Enum", "IntEnum", "StrEnum", "ReprEnum", "Flag", "IntFlag"}
 B042_EXCEPTION_SUFFIXES = ("Exception", "Error", "Warning", "ExceptionGroup")
 B042_NON_EXCEPTION_BASES = frozenset({
     "object",
@@ -2355,6 +2363,13 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.name == "__new__":
             return
 
+        # The class of an enum keeps its members alive, with or without a cache.
+        if any(
+            self._call_from_module(base, "enum", B019_ENUM_BASES, unbound=True)
+            for base in self.contexts[-1].node.bases
+        ):
+            return
+
         for decorator in node.decorator_list:
             func = decorator.func if isinstance(decorator, ast.Call) else decorator
             if is_name(func, "classmethod") or is_name(func, "staticmethod"):
@@ -2486,6 +2501,18 @@ class BugBearVisitor(ast.NodeVisitor):
                         *node.args[1:2],
                         *(kw.value for kw in node.keywords if kw.arg == "repl"),
                     ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
+                # assertRaises() and the like call the function before they
+                # return, and don't return its result
+                function_argument = None
+                if isinstance(node.func, ast.Attribute):
+                    function_argument = B023_UNITTEST_METHODS.get(node.func.attr)
+                if self._call_from_module(node.func, "pytest", {"raises"}):
+                    function_argument = 1
+                if function_argument is not None:
+                    for arg in node.args[function_argument : function_argument + 1]:
                         if isinstance(arg, FUNCTION_NODES):
                             safe_functions.append(arg)
 
@@ -4546,6 +4573,18 @@ class BugBearVisitor(ast.NodeVisitor):
         iterable = node.iter
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = node.target
+        # `enumerate(x)` reads `x` lazily, it does not copy it
+        enumerated = False
+        if (
+            isinstance(iterable, ast.Call)
+            and iterable.args
+            and self._call_from_module(
+                iterable.func, "builtins", {"enumerate"}, unbound=True
+            )
+        ):
+            enumerated = True
+            iterable = iterable.args[0]
+            target = None
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
         if (
             isinstance(iterable, ast.Call)
@@ -4573,7 +4612,10 @@ class BugBearVisitor(ast.NodeVisitor):
             return
 
         key = _to_name_str(target)
-        check_subscript_assignments = target is None or key is not None
+        # `x[index] = ...` with the index of `enumerate(x)` replaces an item
+        check_subscript_assignments = not enumerated and (
+            target is None or key is not None
+        )
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".

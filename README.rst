@@ -325,6 +325,7 @@ which is an unassigned tuple. Simply remove the comma to clear the error.
 retain instance references, preventing garbage collection. This is also checked
 on ``async def`` methods, where ``alru_cache`` is typically used. Class methods,
 static methods and ``__new__`` don't take an instance, so they aren't reported.
+Neither are methods of enums, whose members live as long as the class anyway.
 
 .. code-block:: python
 
@@ -684,7 +685,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` are checked against ``x``.
 
 .. _B910:
 
@@ -861,6 +862,7 @@ UNRELEASED
   ``pytest.raises(expected_exception=Exception)``.
 * B912: don't report ``map()`` with an infinite iterator such as
   ``itertools.count()``, like B905 does for ``zip()``.
+* B909: also check loops over ``enumerate(x)`` for mutations of ``x``.
 * B031: don't report a use after an ``if`` branch that already used the group but
   ends in ``continue``, ``break``, ``return`` or ``raise``.
 * B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
@@ -875,6 +877,11 @@ UNRELEASED
   ``except``, where it may be run only to see it raise.
 * B016: also report raising a formatted string literal, as in
   ``raise "bad value: %s" % value`` and ``raise "bad value: {}".format(value)``.
+* B019: don't report methods of classes inheriting from ``enum.Enum`` or another
+  ``enum`` base, whose members live as long as the class.
+* B023: don't flag a lambda passed to ``pytest.raises`` or to unittest's
+  ``assertRaises``, ``assertRaisesRegex``, ``assertWarns`` or ``assertWarnsRegex``,
+  which call it before they return.
 
 26.12.23
 ~~~~~~~~
