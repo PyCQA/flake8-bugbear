@@ -2064,22 +2064,9 @@ class BugBearVisitor(ast.NodeVisitor):
         self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
     ) -> None:
         if isinstance(node, ast.Lambda):
-            # The defaults are evaluated in the enclosing scope. Only a
-            # module or module-level class scope has tracked imports; a
-            # lambda nested in a function default is checked with that
-            # function's imports instead and never reaches this branch.
-            enclosing = [context.node for context in self.contexts[:-1]]
-            if len(enclosing) == 1 and isinstance(enclosing[0], ast.Module):
-                imported_names = self._b008_imports
-            elif (
-                len(enclosing) == 2
-                and isinstance(enclosing[0], ast.Module)
-                and isinstance(enclosing[1], ast.ClassDef)
-                and self._b008_class_imports
-            ):
-                imported_names = self._b008_class_imports[-1]
-            else:
-                imported_names = None
+            # Only B006 is reported for a lambda (see below), so the
+            # B008 import tracking is not needed here.
+            imported_names = None
         else:
             imported_names = self._b008_function_imports()
         if not self.b008_b039_extend_immutable_calls:
@@ -2094,6 +2081,11 @@ class BugBearVisitor(ast.NodeVisitor):
             if default is not None:
                 visitor.visit(default)
         self._b006_checked_lambdas.update(visitor.lambda_ids)
+        if isinstance(node, ast.Lambda):
+            # A call in a lambda's default usually captures a value on purpose.
+            visitor.errors = [
+                err for err in visitor.errors if err.message.startswith("B006")
+            ]
         self.errors.extend(visitor.errors)
 
     def check_for_b039(self, node: ast.Call) -> None:

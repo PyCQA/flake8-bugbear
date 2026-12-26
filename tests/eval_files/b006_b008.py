@@ -179,7 +179,7 @@ def foo(f=lambda x: print(x)):
 # A lambda's defaults are evaluated when the lambda is created and shared
 # between calls, just like a function's defaults.
 lambda_mutable_default = lambda a=[]: a  # B006: 34
-lambda_call_default = lambda a=compute(): a  # B008: 31
+lambda_call_default = lambda a=compute(): a  # call defaults are not reported
 lambda_kwonly_mutable_default = lambda *, a={}: a  # B006: 44
 
 
@@ -189,3 +189,10 @@ def lambda_default_in_function_default(f=lambda a=[]: a):  # B006: 50
 
 # The lambda body is evaluated at call time, so this is fine.
 lambda_mutable_body = lambda: []
+
+
+# A call in a lambda's default is a common way to capture a value on
+# purpose, for example in a loop, so it is not reported.
+callbacks = []
+for i in range(3):
+    callbacks.append(lambda v=str(i): v)
