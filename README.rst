@@ -850,6 +850,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: don't report a mutation followed by ``break`` or ``return`` inside a
+  ``with`` or ``match`` block.
 * B024, B027: recognize import aliases for ``abc`` and its names, such as
   ``from abc import abstractmethod as abstract``.
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or

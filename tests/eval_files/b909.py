@@ -745,3 +745,62 @@ for elem in some_list:
             break
     else:
         break
+
+
+# A `break` or `return` in a `with` or `match` block leaves the loop too.
+for elem in some_list:
+    with lock:
+        some_list.remove(elem)
+        break
+
+
+async def break_in_async_with(items):
+    for elem in items:
+        async with lock:
+            items.remove(elem)
+            break
+
+
+for elem in some_list:
+    match elem:
+        case 1:
+            some_list.remove(elem)
+            break
+
+
+def return_in_match(items):
+    for elem in items:
+        match elem:
+            case 1:
+                items.remove(elem)
+                return
+
+
+for elem in some_list:
+    match elem:
+        case 1:
+            some_list.remove(elem)
+    break
+
+
+# Without an exit the loop goes on, and a context manager may swallow the exception.
+for elem in some_list:
+    with lock:
+        some_list.remove(elem)  # B909: 8
+    match elem:
+        case 1:
+            some_list.append(elem)  # B909: 12
+        case 2:
+            break
+
+for elem in some_list:
+    with contextlib.suppress(ValueError):
+        some_list.remove(elem)  # B909: 8
+        raise ValueError
+
+# Most context managers don't swallow an exception, so the `raise` leaves the loop.
+for x in items:
+    with lock:
+        if x.bad:
+            items.remove(x)
+            raise ValueError

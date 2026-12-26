@@ -4904,6 +4904,31 @@ class B909Checker(ast.NodeVisitor):
     visit_AsyncFor = visit_For
     visit_While = visit_For
 
+    def visit_With(self, node: ast.With | ast.AsyncWith) -> None:
+        iterable_rebound = self._iterable_rebound
+        for item in node.items:
+            self.visit(item)
+        # these context managers swallow an exception, so a `raise` may not exit
+        swallows = any(
+            isinstance(item.context_expr, ast.Call)
+            and (_to_name_str(item.context_expr.func) or "").rpartition(".")[2]
+            in {"suppress", "raises", "assertRaises", "assertRaisesRegex"}
+            for item in node.items
+        )
+        self._in_try_body += swallows
+        self.visit(node.body)
+        self._in_try_body -= swallows
+        self._iterable_rebound = iterable_rebound
+
+    visit_AsyncWith = visit_With
+
+    def visit_Match(self, node: ast.Match) -> None:
+        self.visit(node.subject)
+        for case in node.cases:
+            if case.guard is not None:
+                self.visit(case.guard)
+            self._visit_optional_block(case.body)
+
     def _visit_optional_block(self, body: list[ast.stmt]) -> None:
         """Visit a block that may not run, so leaving it only clears its mutations."""
         iterable_rebound = self._iterable_rebound
