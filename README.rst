@@ -602,8 +602,8 @@ This also applies when the result is only used through ``not``/``and``/``or`` or
 assignment in a condition (e.g. ``if (i := s.find(x)):``).
 This is a name-based check, so it can fire on unrelated objects that also define a ``find`` method
 (such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
-``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")`` or
-``soup.find("div", {"class": "price"})``.
+``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")``,
+``soup.find("div", {"class": "price"})`` or, with a class, ``tree.find(exp.Table)``.
 
 .. _B049:
 
@@ -863,6 +863,7 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B048: don't report calls that search for a class, as in ``tree.find(exp.Table)``.
 
 26.12.25
 ~~~~~~~~
