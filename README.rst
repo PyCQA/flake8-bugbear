@@ -873,6 +873,9 @@ UNRELEASED
   ``except``, where it may be run only to see it raise.
 * B016: also report raising a formatted string literal, as in
   ``raise "bad value: %s" % value`` and ``raise "bad value: {}".format(value)``.
+* B023: don't flag a lambda passed to ``pytest.raises`` or to unittest's
+  ``assertRaises``, ``assertRaisesRegex``, ``assertWarns`` or ``assertWarnsRegex``,
+  which call it before they return.
 
 26.12.23
 ~~~~~~~~
