@@ -115,7 +115,8 @@ expressions to remove string fragments.
 **B006**: Do not use mutable data structures for argument defaults.  They
 are created during function definition time. All calls to the function
 reuse this one instance of that data structure, persisting changes
-between them.
+between them.  The same is true for the default of a ``typing.NamedTuple``
+field: all instances created without a value for the field share it.
 
 .. code-block:: python
 
@@ -863,6 +864,9 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B006: also check the defaults of ``typing.NamedTuple`` fields, as in
+  ``tags: list[str] = []``. All instances created without a value for the
+  field share its default. (#253)
 
 26.12.25
 ~~~~~~~~
