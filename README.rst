@@ -863,6 +863,7 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B023: recognize ``functools.reduce()`` imported under another name.
 
 26.12.25
 ~~~~~~~~
