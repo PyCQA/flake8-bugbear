@@ -62,3 +62,7 @@ var_from_named_expr_nested = {
 list_target = {key: value for [key, value] in rows}
 nested_list_target = {key: value for _, [key, value] in rows}
 unbound_key = {v3: value for [key, value] in rows}  # B035: 15, "v3"
+
+bad_const_key_tuple = {(1, "a"): i for i in range(3)}  # B035: 23, (1, "a")
+nested_tuple = {(-1, (2,)): i for i in range(3)}  # B035: 16, (-1, (2,))
+varying_tuple = {(i, 1): i for i in range(3)}

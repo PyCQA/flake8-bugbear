@@ -3361,6 +3361,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.key,
                 -value if isinstance(node.key.op, ast.USub) else +value,
             )
+        elif isinstance(node.key, ast.Tuple):
+            try:
+                value = ast.literal_eval(node.key)
+            except ValueError:
+                return
+            self.add_error("B035", node.key, value)
         elif isinstance(node.key, ast.Name):
             if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
                 node
