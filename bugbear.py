@@ -3693,6 +3693,9 @@ class BugBearVisitor(ast.NodeVisitor):
             for d in init.decorator_list
         ):
             return
+        # a namedtuple can't take a variable number of arguments
+        if init.args.vararg or init.args.kwarg:
+            return
         # Only direct assignments to the new instance describe its stored fields.
         for stmt in init.body:
             if not isinstance(stmt, ast.Assign):
