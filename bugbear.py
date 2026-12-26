@@ -3346,21 +3346,33 @@ class BugBearVisitor(ast.NodeVisitor):
         # expression, so there is no static key to report.
         if node.value is None:
             return
-        if isinstance(node.key, ast.Constant):
-            self.add_error("B035", node.key, node.key.value)
-        elif (
-            isinstance(node.key, ast.UnaryOp)
-            and isinstance(node.key.op, (ast.UAdd, ast.USub))
-            and isinstance(node.key.operand, ast.Constant)
-            and isinstance(node.key.operand.value, (int, float, complex))
-        ):
-            # A leading sign is a separate AST node, even for a literal.
-            value = node.key.operand.value
-            self.add_error(
-                "B035",
-                node.key,
-                -value if isinstance(node.key.op, ast.USub) else +value,
-            )
+
+        def static_value(key: ast.expr) -> tuple[bool, Any]:
+            if isinstance(key, ast.Constant):
+                return True, key.value
+            if (
+                isinstance(key, ast.UnaryOp)
+                and isinstance(key.op, (ast.UAdd, ast.USub))
+                and isinstance(key.operand, ast.Constant)
+                and isinstance(key.operand.value, (int, float, complex))
+            ):
+                # A leading sign is a separate AST node, even for a literal.
+                value = key.operand.value
+                return True, -value if isinstance(key.op, ast.USub) else +value
+            if isinstance(key, ast.Tuple):
+                # A tuple of constants is as static as a bare constant.
+                values = []
+                for elt in key.elts:
+                    is_static, value = static_value(elt)
+                    if not is_static:
+                        return False, None
+                    values.append(value)
+                return True, tuple(values)
+            return False, None
+
+        is_static, value = static_value(node.key)
+        if is_static:
+            self.add_error("B035", node.key, value)
         elif isinstance(node.key, ast.Name):
             if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
                 node
