@@ -80,6 +80,45 @@ def test_eval(
 
 
 @pytest.mark.parametrize(
+    "options, expected",
+    [
+        ([], "E501 line too long (11 > 9 characters)"),
+        (["--extend-ignore=E501"], None),
+        (
+            ["--extend-ignore=E501", "--extend-select=B950"],
+            "B950 line too long (11 > 9 characters)",
+        ),
+        (
+            ["--extend-ignore=E501", "--select=B950"],
+            "B950 line too long (11 > 9 characters)",
+        ),
+    ],
+)
+def test_b950_selection_with_e501_ignored(tmp_path, options, expected):
+    path = tmp_path / "long_line.py"
+    path.write_text("foo = 'foo'\n")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "flake8",
+            "--isolated",
+            "--max-line-length=9",
+            "--format=%(code)s %(text)s",
+            *options,
+            str(path),
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    assert not result.stderr
+    assert result.returncode == (1 if expected else 0)
+    assert result.stdout.splitlines() == ([expected] if expected else [])
+
+
+@pytest.mark.parametrize(
     "selection, expected_count",
     [([], 0), (["--select=B916"], 1), (["--extend-select=B916"], 1)],
 )
