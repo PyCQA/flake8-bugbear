@@ -4179,6 +4179,17 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 value = elt.operand.value
                 return -value if isinstance(elt.op, ast.USub) else +value
+            if (
+                isinstance(elt, ast.BinOp)
+                and isinstance(elt.op, (ast.Add, ast.Sub))
+                and isinstance(elt.right, ast.Constant)
+                and isinstance(elt.right.value, complex)
+            ):
+                # literal_eval only accepts a signed real part before +/- Nj.
+                try:
+                    return ast.literal_eval(elt)
+                except (ValueError, OverflowError):
+                    return unknown
             if isinstance(elt, ast.Tuple):
                 items = tuple(literal_value(item) for item in elt.elts)
                 if unknown not in items:

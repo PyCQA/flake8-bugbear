@@ -921,6 +921,7 @@ UNRELEASED
   ``*args`` and ``**kwargs`` parameters, and names the body assigns with ``:=``,
   now count as the lambda's own, so ``for x in map(lambda *x: x, rows)`` is no
   longer reported.
+* B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
 
 26.12.21
 ~~~~~~~~
