@@ -681,6 +681,33 @@ for elem in some_list:
     break
 
 
+# `enumerate(x)` reads `x` while the loop runs.
+for _i, elem in enumerate(some_list):
+    some_list.remove(elem)  # B909: 4
+for i, _elem in enumerate(some_list, start=1):
+    del some_list[i]  # B909: 4
+for pair in enumerate(some_list):
+    some_list += [pair]  # B909: 4
+for i, _elem in enumerate(some_list):
+    some_list[i:] = []  # B909: 4
+for _i, (key, _value) in enumerate(mydict.items()):
+    mydict.pop(key)  # B909: 4
+
+# replacing an item keeps the size
+for i, elem in enumerate(some_list):
+    some_list[i] = elem * 2
+    some_list[i] += 1
+# a copy, or the loop ends after the mutation
+for _i, elem in enumerate(list(some_list)):
+    some_list.remove(elem)
+for _i, elem in enumerate(some_list):
+    some_list.remove(elem)
+    break
+# not the builtin
+for _i, elem in other.enumerate(some_list):
+    some_list.remove(elem)
+
+
 def exit_in_inner_loop(items):
     for elem in items:
         items.append(elem)  # B909: 8
