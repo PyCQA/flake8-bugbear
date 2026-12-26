@@ -854,6 +854,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
 * B902: accept underscore-prefixed canonical first arguments (such as ``_self``
   or ``_cls``), ``metacls`` for ``__new__`` on classes without an explicit
   metaclass base, and ``subcls`` or ``submetacls`` for ``__init_subclass__`` (#33).
