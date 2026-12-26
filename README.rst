@@ -863,6 +863,8 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B006 and B039: detect lists built by repetition or concatenation, as in
+  ``def f(row=[0] * 3): ...``.
 
 26.12.25
 ~~~~~~~~

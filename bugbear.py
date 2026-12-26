@@ -5569,6 +5569,12 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
         # Check for nested functions.
         self.generic_visit(node)
 
+    def visit_BinOp(self, node: ast.BinOp) -> None:
+        """Treat ``[0] * 3`` and ``[1] + [2]`` like the list that they create."""
+        if self.arg_depth == 1 and _is_list_expression(node):
+            self.errors.append(self.error_code_calls(node.lineno, node.col_offset))
+        self.generic_visit(node)
+
     def visit_Call(self, node: ast.Call) -> None:
         call_path = ".".join(compose_call_path(node.func))
         if call_path in B006_MUTABLE_CALLS:
