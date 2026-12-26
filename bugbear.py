@@ -4395,7 +4395,8 @@ class BugBearVisitor(ast.NodeVisitor):
         has_pickle_dunder = False
         has_str = False
         # A custom __reduce__ or __reduce_ex__ takes over pickling and copying, so
-        # passing *some* message to super().__init__() is enough for __str__.
+        # passing *some* message to super().__init__() is enough for __str__, and
+        # keyword arguments are fine.
         has_reduce = False
         for fun in node.body:
             if isinstance(fun, ast.FunctionDef) and fun.name in (
@@ -4428,7 +4429,8 @@ class BugBearVisitor(ast.NodeVisitor):
                 for decorator in fun.decorator_list
             ):
                 continue
-            if fun.args.kwonlyargs or fun.args.kwarg:
+            keyword_arg_count = len(fun.args.kwonlyargs) + bool(fun.args.kwarg)
+            if keyword_arg_count and not has_reduce:
                 # kwargs cannot be passed to super().__init__()
                 self.add_error("B042", fun)
                 return
@@ -4438,6 +4440,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 + len(fun.args.args)
                 - 1
                 + (1 if fun.args.vararg else 0)
+                + keyword_arg_count
             )
             if expected_arg_count == 0:
                 # no arguments, don't need to call super().__init__()
