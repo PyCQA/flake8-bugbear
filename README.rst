@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B950: count only the whitespace before a long URL or path when deciding whether
+  to skip it, as in E501. A trailing newline or trailing spaces no longer count.
 * B035: report a tuple of constants used as a dict comprehension key, such
   as ``{(1, "a"): item for item in items}``.
 * B006: also check the defaults of a ``lambda``, which are evaluated

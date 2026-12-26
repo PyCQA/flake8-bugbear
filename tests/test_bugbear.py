@@ -482,6 +482,17 @@ class BugbearTestCase(unittest.TestCase):
                 errors = list(bbc.run())
             self.assertEqual(errors, self.errors(B950(2, 87, vars=(87, 79))))
 
+    def test_b950_indented_url_comment(self):
+        url_comment = " " * 69 + "# https://example.com/" + "a" * 30
+        mock_options = Namespace(select=["B950"])
+        for ending in ("\n", "", "  \n"):
+            with tempfile.TemporaryDirectory() as dirname:
+                path = Path(dirname) / "t.py"
+                path.write_text("y = 1\n" + url_comment + ending)
+                bbc = BugBearChecker(filename=str(path), options=mock_options)
+                errors = list(bbc.run())
+            self.assertEqual(errors, [], repr(ending))
+
     def test_b914_select(self):
         filename = EVAL_FILES_DIR / "b914.py"
 

@@ -306,7 +306,7 @@ class BugBearChecker:
 
                 just_long_url_path = len(chunks) == 1
 
-                num_leading_whitespaces = len(no_comment_line) - len(chunks[-1])
+                num_leading_whitespaces = length - len(chunks[-1])
                 too_many_leading_white_spaces = (
                     num_leading_whitespaces >= max_length - 7
                 )
