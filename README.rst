@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B035: report complex literals used as static dict comprehension keys,
+  such as ``{1 + 2j: item for item in items}``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
