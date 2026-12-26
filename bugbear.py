@@ -2862,6 +2862,13 @@ class BugBearVisitor(ast.NodeVisitor):
 
             # only check function defs
             if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # but abstract methods can also be defined in an `if` or `try`
+                for child in children_in_scope(stmt):
+                    if isinstance(
+                        child, (ast.FunctionDef, ast.AsyncFunctionDef)
+                    ) and any(map(is_abstract_decorator, child.decorator_list)):
+                        has_abstract_method = True
+                        abstract_names.add(child.name)
                 continue
             has_method = True
 
