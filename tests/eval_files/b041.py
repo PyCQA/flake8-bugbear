@@ -43,3 +43,27 @@ test = {
     -1: same(),
     -1: same(),
 }
+
+# An unpacking can replace the earlier value while preserving its key order.
+def settings(overrides):
+    return {"mode": "json", **overrides, "mode": "json"}
+
+
+# Once explicitly restored, the immediately redundant assignment is reported.
+def redundant_settings(overrides):
+    return {
+        "mode": "json",
+        **overrides,
+        "mode": "json",
+        "mode": "json",  # B041: 8
+    }
+
+
+# Compare with the effective value, not an older value that was overwritten.
+test = {
+    "mode": "json",
+    "mode": "text",
+    "mode": "json",
+    "theme": "dark",
+    "mode": "json",  # B041: 4
+}

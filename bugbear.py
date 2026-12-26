@@ -12,7 +12,7 @@ import sys
 import tokenize
 import warnings
 from argparse import Namespace
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from functools import lru_cache
@@ -2009,7 +2009,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b041(self, node: ast.Dict) -> None:
         # Complain if there are duplicate key-value pairs in a dictionary literal.
-        def convert_to_value(item: ast.expr | None) -> Any:
+        def convert_to_value(item: ast.expr) -> Any:
             if isinstance(item, ast.Constant):
                 return item.value
             elif (
@@ -2027,19 +2027,17 @@ class BugBearVisitor(ast.NodeVisitor):
             else:
                 return B041UnhandledKeyType()
 
-        keys = [convert_to_value(key) for key in node.keys]
-        key_counts = Counter(keys)
-        duplicate_keys = [key for key, count in key_counts.items() if count > 1]
-        for key in duplicate_keys:
-            key_indices = [i for i, i_key in enumerate(keys) if i_key == key]
-            seen = set()
-            for index in key_indices:
-                value = convert_to_value(node.values[index])
-                if value in seen:
-                    key_node = node.keys[index]
-                    if key_node is not None:
-                        self.add_error("B041", key_node)
-                seen.add(value)
+        last_values: dict[Any, Any] = {}
+        for key_node, value_node in zip(node.keys, node.values, strict=True):
+            if key_node is None:
+                # An unpacking can replace any earlier key's value.
+                last_values.clear()
+                continue
+            key = convert_to_value(key_node)
+            value = convert_to_value(value_node)
+            if key in last_values and last_values[key] == value:
+                self.add_error("B041", key_node)
+            last_values[key] = value
 
     def check_for_b005(self, node: ast.Import | ast.ImportFrom | ast.Call) -> None:
         if isinstance(node, ast.Import):
