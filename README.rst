@@ -1,5 +1,7 @@
-=======flake8-bugbear
-=======
+==============
+flake8-bugbear
+==============
+
 .. image:: https://github.com/PyCQA/flake8-bugbear/actions/workflows/ci.yml/badge.svg
    :target: https://github.com/PyCQA/flake8-bugbear/actions/workflows/ci.yml
 
