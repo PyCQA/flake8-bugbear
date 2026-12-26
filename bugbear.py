@@ -61,6 +61,13 @@ B023_ITERTOOLS_FUNCTIONS = {
     "starmap",
     "takewhile",
 }
+# Position of the function that each method calls
+B023_UNITTEST_METHODS = {
+    "assertRaises": 1,
+    "assertRaisesRegex": 2,
+    "assertWarns": 1,
+    "assertWarnsRegex": 2,
+}
 FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "all",
     "any",
@@ -2480,6 +2487,18 @@ class BugBearVisitor(ast.NodeVisitor):
                         *node.args[1:2],
                         *(kw.value for kw in node.keywords if kw.arg == "repl"),
                     ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
+                # assertRaises() and the like call the function before they
+                # return, and don't return its result
+                function_argument = None
+                if isinstance(node.func, ast.Attribute):
+                    function_argument = B023_UNITTEST_METHODS.get(node.func.attr)
+                if self._call_from_module(node.func, "pytest", {"raises"}):
+                    function_argument = 1
+                if function_argument is not None:
+                    for arg in node.args[function_argument : function_argument + 1]:
                         if isinstance(arg, FUNCTION_NODES):
                             safe_functions.append(arg)
 
