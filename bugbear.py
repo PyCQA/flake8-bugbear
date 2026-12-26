@@ -3551,7 +3551,12 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 has_yield = True
 
-            if isinstance(x, ast.Return) and x.value is not None:
+            # `return None` does the same as `return`, it returns no value.
+            if (
+                isinstance(x, ast.Return)
+                and x.value is not None
+                and not (isinstance(x.value, ast.Constant) and x.value.value is None)
+            ):
                 return_node = x
 
         if has_yield and return_node is not None:
