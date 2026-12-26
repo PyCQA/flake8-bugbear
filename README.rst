@@ -551,7 +551,7 @@ More examples: `B040 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B042**: Exception classes with a custom `__init__` should pass all args to `super().__init__()` to work correctly with `copy.copy` and `pickle`.
 Both `BaseException.__reduce__` and `BaseException.__str__` rely on the `args` attribute being set correctly, which is set in `BaseException.__new__` and `BaseException.__init__`.
 If you define `__init__` yourself without passing all arguments to `super().__init__` it is very easy to break pickling, especially if they pass keyword arguments which both
-`BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters.
+`BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters, unless the class defines ``__reduce__`` or ``__reduce_ex__`` to pass them on.
 You can also assign all arguments to ``self.args`` after the call, as in ``self.args = (foo, bar)``.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
@@ -863,6 +863,9 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B042: don't report keyword-only parameters or ``**kwargs`` on an exception
+  class that defines ``__reduce__`` or ``__reduce_ex__`` and passes a message
+  to ``super().__init__()``.
 
 26.12.25
 ~~~~~~~~
