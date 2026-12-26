@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B950: count only the whitespace before a long URL or path when deciding whether
+  to skip it, as in E501. A trailing newline or trailing spaces no longer count.
 * B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
 * B902: accept underscore-prefixed canonical first arguments (such as ``_self``
   or ``_cls``), ``metacls`` for ``__new__`` on classes without an explicit
