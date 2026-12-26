@@ -27,7 +27,7 @@ class AbstractClass(ABC):
         pass
 
     @notabstract
-    def empty_5(self):  # error # B027: 4, "empty_5"
+    def empty_5(self):  # safe
         ...
 
     @abstractmethod
@@ -103,3 +103,23 @@ class AbstractPropertyAccessors(ABC):
     def concrete(self, new_value): ...  # error # B027: 4, "concrete"
 
     def unrelated(self): ...  # error # B027: 4, "unrelated"
+
+
+# import aliases of `abc` and its names
+import abc as abc_alias
+from abc import ABC as Base
+from abc import abstractmethod as must_override
+
+
+class ModuleAlias(abc_alias.ABC):
+    def empty(self): ...  # error # B027: 4, "empty"
+
+    @must_override
+    def abstract(self): ...
+
+
+class NameAlias(Base):
+    def empty(self): ...  # error # B027: 4, "empty"
+
+    @must_override
+    def abstract(self): ...
