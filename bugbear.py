@@ -662,7 +662,7 @@ def _statements_through_with(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             yield from _statements_through_with(statement.body)
 
 
-def _module_bound_names(stmt: ast.stmt) -> Iterator[str]:
+def _module_bound_names(stmt: ast.AST) -> Iterator[str]:
     """Names a module-level statement binds, without entering nested scopes."""
     stack: list[ast.AST] = [stmt]
     while stack:
