@@ -5237,11 +5237,23 @@ def _is_useless_operation(node: ast.expr) -> bool:
     return True
 
 
+def _is_named_like_class(node: ast.expr) -> bool:
+    """Whether the name is in CapWords, like `Table` or `exp.Table`, but not `TABLE`."""
+    if isinstance(node, ast.Attribute):
+        name = node.attr
+    elif isinstance(node, ast.Name):
+        name = node.id
+    else:
+        return False
+    return name.lstrip("_")[:1].isupper() and not name.isupper()
+
+
 def _fits_str_find(node: ast.Call) -> bool:
     """Whether `str.find(sub[, start[, end]])` could take these arguments.
 
-    It can't in `soup.find("div", class_="x")`, `soup.find("div", {"id": "x"})` or
-    `collection.find({"id": 1})`, so those search something else than a string.
+    It can't in `soup.find("div", class_="x")`, `soup.find("div", {"id": "x"})`,
+    `collection.find({"id": 1})` or `tree.find(exp.Table)`, so those search something
+    else than a string.
     """
     if len(node.args) > 3 or any(
         keyword.arg not in B048_PARAMETERS for keyword in node.keywords
@@ -5250,7 +5262,7 @@ def _fits_str_find(node: ast.Call) -> bool:
     for position, arg in enumerate(node.args):
         if isinstance(arg, ast.Starred):
             break  # the positions of the arguments after it are unknown
-        if isinstance(arg, B048_OTHER_ARGUMENTS):
+        if isinstance(arg, B048_OTHER_ARGUMENTS) or _is_named_like_class(arg):
             return False
         # `start` and `end` are numbers or None
         if position > 0 and (
