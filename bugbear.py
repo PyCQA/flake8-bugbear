@@ -61,6 +61,19 @@ B023_ITERTOOLS_FUNCTIONS = {
     "starmap",
     "takewhile",
 }
+ABC_ABSTRACT_DECORATORS = {
+    "abstractclassmethod",
+    "abstractmethod",
+    "abstractproperty",
+    "abstractstaticmethod",
+}
+# Position of the function that each method calls
+B023_UNITTEST_METHODS = {
+    "assertRaises": 1,
+    "assertRaisesRegex": 2,
+    "assertWarns": 1,
+    "assertWarnsRegex": 2,
+}
 FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "all",
     "any",
@@ -77,6 +90,7 @@ FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
     "str",
     "tuple",
 )
+B019_ENUM_BASES = {"Enum", "IntEnum", "StrEnum", "ReprEnum", "Flag", "IntFlag"}
 B042_EXCEPTION_SUFFIXES = ("Exception", "Error", "Warning", "ExceptionGroup")
 B042_NON_EXCEPTION_BASES = frozenset({
     "object",
@@ -2349,6 +2363,13 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.name == "__new__":
             return
 
+        # The class of an enum keeps its members alive, with or without a cache.
+        if any(
+            self._call_from_module(base, "enum", B019_ENUM_BASES, unbound=True)
+            for base in self.contexts[-1].node.bases
+        ):
+            return
+
         for decorator in node.decorator_list:
             func = decorator.func if isinstance(decorator, ast.Call) else decorator
             if is_name(func, "classmethod") or is_name(func, "staticmethod"):
@@ -2480,6 +2501,18 @@ class BugBearVisitor(ast.NodeVisitor):
                         *node.args[1:2],
                         *(kw.value for kw in node.keywords if kw.arg == "repl"),
                     ):
+                        if isinstance(arg, FUNCTION_NODES):
+                            safe_functions.append(arg)
+
+                # assertRaises() and the like call the function before they
+                # return, and don't return its result
+                function_argument = None
+                if isinstance(node.func, ast.Attribute):
+                    function_argument = B023_UNITTEST_METHODS.get(node.func.attr)
+                if self._call_from_module(node.func, "pytest", {"raises"}):
+                    function_argument = 1
+                if function_argument is not None:
+                    for arg in node.args[function_argument : function_argument + 1]:
                         if isinstance(arg, FUNCTION_NODES):
                             safe_functions.append(arg)
 
@@ -2740,16 +2773,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 return value.arg == "metaclass" and is_abc_class(value.value, "ABCMeta")
             # class foo(ABC)
             # class foo(abc.ABC)
+            # and the same through an import alias
             return (isinstance(value, ast.Name) and value.id == name) or (
-                isinstance(value, ast.Attribute)
-                and value.attr == name
-                and isinstance(value.value, ast.Name)
-                and value.value.id == "abc"
+                isinstance(value, ast.expr)
+                and self._call_from_module(value, "abc", {name}) is not None
             )
 
         def is_abstract_decorator(expr: ast.expr) -> bool:
-            return (isinstance(expr, ast.Name) and expr.id[:8] == "abstract") or (
-                isinstance(expr, ast.Attribute) and expr.attr[:8] == "abstract"
+            return (
+                (isinstance(expr, ast.Name) and expr.id[:8] == "abstract")
+                or (isinstance(expr, ast.Attribute) and expr.attr[:8] == "abstract")
+                or self._call_from_module(expr, "abc", ABC_ABSTRACT_DECORATORS)
+                is not None
             )
 
         def is_overload(expr: ast.expr) -> bool:
@@ -3552,6 +3587,17 @@ class BugBearVisitor(ast.NodeVisitor):
                 expected_first_args = B902_SELF
                 kind = "instance"
 
+        if node.name == "__init_subclass__":
+            expected_first_args = expected_first_args + ["subcls", "submetacls"]
+        elif node.name == "__new__" and kind == "class":
+            # Metaclasses inherited through an indirect base aren't listed in
+            # `bases`, yet their `__new__` often names the class `metacls`.
+            expected_first_args = expected_first_args + ["metacls"]
+
+        allowed_first_args = set(expected_first_args) | {
+            "_" + arg for arg in expected_first_args
+        }
+
         args = getattr(node.args, "posonlyargs", []) + node.args.args
         vararg = node.args.vararg
         kwarg = node.args.kwarg
@@ -3573,7 +3619,7 @@ class BugBearVisitor(ast.NodeVisitor):
             actual_first_arg = "(none)"
             err_node = node
 
-        if actual_first_arg not in expected_first_args:
+        if actual_first_arg not in allowed_first_args:
             if not actual_first_arg.startswith(("(", "*")):
                 actual_first_arg = repr(actual_first_arg)
             self.add_error(
@@ -4549,6 +4595,18 @@ class BugBearVisitor(ast.NodeVisitor):
         iterable = node.iter
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = node.target
+        # `enumerate(x)` reads `x` lazily, it does not copy it
+        enumerated = False
+        if (
+            isinstance(iterable, ast.Call)
+            and iterable.args
+            and self._call_from_module(
+                iterable.func, "builtins", {"enumerate"}, unbound=True
+            )
+        ):
+            enumerated = True
+            iterable = iterable.args[0]
+            target = None
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
         if (
             isinstance(iterable, ast.Call)
@@ -4576,7 +4634,10 @@ class BugBearVisitor(ast.NodeVisitor):
             return
 
         key = _to_name_str(target)
-        check_subscript_assignments = target is None or key is not None
+        # `x[index] = ...` with the index of `enumerate(x)` replaces an item
+        check_subscript_assignments = not enumerated and (
+            target is None or key is not None
+        )
 
         # Any part of the original loop target can replace the iterable or its
         # receiver, including the value in "for key, mapping in mapping.items()".
@@ -4864,6 +4925,31 @@ class B909Checker(ast.NodeVisitor):
 
     visit_AsyncFor = visit_For
     visit_While = visit_For
+
+    def visit_With(self, node: ast.With | ast.AsyncWith) -> None:
+        iterable_rebound = self._iterable_rebound
+        for item in node.items:
+            self.visit(item)
+        # these context managers swallow an exception, so a `raise` may not exit
+        swallows = any(
+            isinstance(item.context_expr, ast.Call)
+            and (_to_name_str(item.context_expr.func) or "").rpartition(".")[2]
+            in {"suppress", "raises", "assertRaises", "assertRaisesRegex"}
+            for item in node.items
+        )
+        self._in_try_body += swallows
+        self.visit(node.body)
+        self._in_try_body -= swallows
+        self._iterable_rebound = iterable_rebound
+
+    visit_AsyncWith = visit_With
+
+    def visit_Match(self, node: ast.Match) -> None:
+        self.visit(node.subject)
+        for case in node.cases:
+            if case.guard is not None:
+                self.visit(case.guard)
+            self._visit_optional_block(case.body)
 
     def _visit_optional_block(self, body: list[ast.stmt]) -> None:
         """Visit a block that may not run, so leaving it only clears its mutations."""

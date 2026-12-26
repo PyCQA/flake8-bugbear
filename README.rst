@@ -325,6 +325,7 @@ which is an unassigned tuple. Simply remove the comma to clear the error.
 retain instance references, preventing garbage collection. This is also checked
 on ``async def`` methods, where ``alru_cache`` is typically used. Class methods,
 static methods and ``__new__`` don't take an instance, so they aren't reported.
+Neither are methods of enums, whose members live as long as the class anyway.
 
 .. code-block:: python
 
@@ -638,8 +639,12 @@ instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
 either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
-use ``metacls``, ``mcs`` or ``mcls``. ``_generate_next_value_`` isn't
-checked, since ``enum`` calls it as a static method even without the decorator.
+use ``metacls``, ``mcs`` or ``mcls``. An underscore-prefixed version of an
+accepted name (such as ``_self`` or ``_cls``) is also accepted, ``subcls`` and
+``submetacls`` are accepted for ``__init_subclass__``, and ``metacls`` is
+accepted for ``__new__`` even when ``type`` isn't an explicit base.
+``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
+method even without the decorator.
 
 .. _B903:
 
@@ -684,7 +689,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` are checked against ``x``.
 
 .. _B910:
 
@@ -850,6 +855,13 @@ UNRELEASED
 ~~~~~~~~~~
 
 * B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
+* B902: accept underscore-prefixed canonical first arguments (such as ``_self``
+  or ``_cls``), ``metacls`` for ``__new__`` on classes without an explicit
+  metaclass base, and ``subcls`` or ``submetacls`` for ``__init_subclass__`` (#33).
+* B909: don't report a mutation followed by ``break`` or ``return`` inside a
+  ``with`` or ``match`` block.
+* B024, B027: recognize import aliases for ``abc`` and its names, such as
+  ``from abc import abstractmethod as abstract``.
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
   ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
@@ -860,6 +872,7 @@ UNRELEASED
   ``pytest.raises(expected_exception=Exception)``.
 * B912: don't report ``map()`` with an infinite iterator such as
   ``itertools.count()``, like B905 does for ``zip()``.
+* B909: also check loops over ``enumerate(x)`` for mutations of ``x``.
 * B031: don't report a use after an ``if`` branch that already used the group but
   ends in ``continue``, ``break``, ``return`` or ``raise``.
 * B023: don't flag a lambda passed as the replacement to ``re.sub`` or ``re.subn``,
@@ -874,6 +887,11 @@ UNRELEASED
   ``except``, where it may be run only to see it raise.
 * B016: also report raising a formatted string literal, as in
   ``raise "bad value: %s" % value`` and ``raise "bad value: {}".format(value)``.
+* B019: don't report methods of classes inheriting from ``enum.Enum`` or another
+  ``enum`` base, whose members live as long as the class.
+* B023: don't flag a lambda passed to ``pytest.raises`` or to unittest's
+  ``assertRaises``, ``assertRaisesRegex``, ``assertWarns`` or ``assertWarnsRegex``,
+  which call it before they return.
 
 26.12.23
 ~~~~~~~~

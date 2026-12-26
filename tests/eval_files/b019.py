@@ -4,7 +4,9 @@ B019 - on each of the cache-decorated instance methods below, both the
 synchronous methods and the `async def` methods (including `alru_cache`).
 """
 
+import enum
 import functools
+from enum import Enum
 from functools import cache, cached_property, lru_cache
 
 import async_lru
@@ -129,3 +131,31 @@ class AsyncFoo:
 
     @alru_cache()  # B019: 5
     async def another_called_alru_cached_method(self, y): ...
+
+
+# The class keeps enum members alive, so the cache doesn't leak them
+class Color(Enum):
+    RED = 1
+
+    @functools.cache
+    def cached_method(self, y): ...
+
+
+class Size(str, enum.Enum):
+    SMALL = "s"
+
+    @lru_cache(maxsize=None)
+    def lru_cached_method(self, y): ...
+
+
+class Permission(enum.Flag):
+    READ = 1
+
+    @cache
+    def cached_method(self, y): ...
+
+
+# `EnumType` is a metaclass, not an enum
+class Meta(enum.EnumType):
+    @cache  # B019: 5
+    def cached_method(cls, y): ...
