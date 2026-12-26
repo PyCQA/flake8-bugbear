@@ -72,6 +72,12 @@ class Foobar(unittest.TestCase):
             raise ValueError("Filtered by predicate")
         with raises(Exception, match="expected", check=None):
             raise ValueError("expected")
+        with pytest.raises(Exception, match=""):  # B017: 8
+            raise TypeError("Unrelated error")
+        with raises(BaseException, match="", check=None):  # B017: 8
+            raise TypeError("Unrelated error")
+        with pytest.raises(Exception, match="", check=lambda exc: bool(exc.args)):
+            raise ValueError("Filtered by predicate")
 
     def exception_tuples(self, other_errors) -> None:
         with self.assertRaises((ValueError, Exception)):  # B017: 8

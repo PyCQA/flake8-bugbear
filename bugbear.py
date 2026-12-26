@@ -2349,7 +2349,9 @@ class BugBearVisitor(ast.NodeVisitor):
             is_pytest_raises = self._call_from_module(func, "pytest", {"raises"})
             if is_pytest_raises and not any(
                 kw.arg in {"match", "check"}
-                and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+                and not (
+                    isinstance(kw.value, ast.Constant) and kw.value.value in (None, "")
+                )
                 for kw in item_context.keywords
             ):
                 self.add_error("B017", node)
