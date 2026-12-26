@@ -3268,9 +3268,22 @@ class BugBearVisitor(ast.NodeVisitor):
         as does ``gb()`` after ``from itertools import groupby as gb``, unless
         an enclosing function or class rebinds it.
         """
-        # for <loop_node.target> in <loop_node.iter>: ...
-        if isinstance(loop_node.iter, ast.Call):
-            node = loop_node.iter
+        # for <target> in <node>: ...
+        target: ast.expr = loop_node.target
+        node = loop_node.iter
+        # for <index>, <target> in enumerate(<node>): ...
+        if (
+            isinstance(node, ast.Call)
+            and self._call_from_module(
+                node.func, "builtins", {"enumerate"}, unbound=True
+            )
+            and node.args
+            and isinstance(target, (ast.Tuple, ast.List))
+            and len(target.elts) == 2
+        ):
+            target = target.elts[1]
+            node = node.args[0]
+        if isinstance(node, ast.Call):
             if (
                 isinstance(node.func, ast.Name)
                 and self._imported_name("itertools", node.func.id) == "groupby"
@@ -3283,11 +3296,11 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 # We have an invocation of groupby which is a simple unpacking
                 if (
-                    isinstance(loop_node.target, (ast.Tuple, ast.List))
-                    and len(loop_node.target.elts) == 2
-                    and isinstance(loop_node.target.elts[1], ast.Name)
+                    isinstance(target, (ast.Tuple, ast.List))
+                    and len(target.elts) == 2
+                    and isinstance(target.elts[1], ast.Name)
                 ):
-                    group_name = loop_node.target.elts[1].id
+                    group_name = target.elts[1].id
                 else:
                     # Ignore any `groupby()` invocation that isn't a 2-target unpacking
                     return

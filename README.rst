@@ -863,6 +863,7 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B031: also check loops over ``enumerate(groupby(...))``.
 
 26.12.25
 ~~~~~~~~
