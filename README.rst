@@ -854,6 +854,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B006: also check the defaults of a ``lambda``, which are evaluated
+  when the lambda is created and shared between calls, as in
+  ``lambda a=[]: a``.
+
 26.12.25
 ~~~~~~~~
 
