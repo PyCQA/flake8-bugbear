@@ -792,6 +792,10 @@ command line or ``extend-select`` in your configuration file. For example, this
   extend-ignore = E501
   extend-select = B950
 
+The equivalent command-line invocation is::
+
+  flake8 --max-line-length=80 --extend-ignore=E501 --extend-select=B950
+
 To enable all optional warnings, use ``extend-select = B9``.
 
 **Note:** Bugbear's enforcement of explicit opinionated warning selection is deprecated
