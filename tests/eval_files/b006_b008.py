@@ -89,6 +89,36 @@ def set_comprehension_also_not_okay(default={i**2 for i in range(3)}):  # B006: 
 def kwonlyargs_mutable(*, value=[]): ...  # B006: 32
 
 
+def repeated_list(value=[0] * 3): ...  # B006: 24
+
+
+def repeated_list_on_the_right(value=3 * [0]): ...  # B006: 37
+
+
+def concatenated_lists(value=[1] + [2]): ...  # B006: 29
+
+
+def repeated_and_concatenated(value=[0] * SIZE + [i for i in "ab"]): ...  # B006: 36
+
+
+def repeated_list_of_calls(value=[time.time()] * 3): ...  # B006: 33  # B008: 34
+
+
+def list_repeated_by_call(value=len(DAYS) * [0]): ...  # B006: 32  # B008: 32
+
+
+repeated_list_in_lambda = lambda value=[0] * 3: value  # B006: 39
+
+
+def repeated_tuple(value=(0,) * 3): ...
+
+
+def repeated_list_made_immutable(value=tuple([0] * 3)): ...
+
+
+def list_and_unknown_operand(value=[0] + OTHERS, other=OTHERS + [0]): ...
+
+
 # Recommended approach for mutable defaults
 def do_this_instead(value=None):
     if value is None:
