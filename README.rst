@@ -987,6 +987,8 @@ UNRELEASED
   a concatenation of lists or an already repeated list.
 * B046: detect lists built by repetition or concatenation in
   ``dict.fromkeys()``, e.g. ``dict.fromkeys(keys, [0] * width)``.
+* Evaluate local shadow state at the call site instead of scope end (while
+  still accounting for rebindings elsewhere in a loop body).
 
 26.12.18
 ~~~~~~~~
