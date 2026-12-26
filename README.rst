@@ -854,6 +854,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B006: report a mutable literal or comprehension that a conditional
+  expression, the last operand of ``and``/``or``, or ``:=`` can return as the
+  default, such as ``def f(a=[] if flag else None)``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
