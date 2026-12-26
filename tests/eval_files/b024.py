@@ -48,7 +48,7 @@ class Base_6(ABC):
         foo()
 
 
-class Base_7(ABC):  # error # B024: 0, "Base_7"
+class Base_7(ABC):  # safe
     @notabstract
     def method(self):
         foo()
@@ -75,7 +75,7 @@ class abc_Base_2(metaclass=abc.ABCMeta):  # error # B024: 0, "abc_Base_2"
         foo()
 
 
-class notabc_Base_1(notabc.ABC):  # safe
+class notabc_Base_1(notabc.ABC):  # error # B024: 0, "notabc_Base_1"
     def method(self):
         foo()
 
@@ -143,3 +143,41 @@ class abc_class_no_method_1(ABC):
 
 class abc_class_no_method_2(ABC):
     foo()
+
+
+# import aliases of `abc` and its names
+import abc as abc_alias
+from abc import ABC as Base
+from abc import ABCMeta as Meta
+from abc import abstractmethod as is_abstract
+
+
+class alias_module(abc_alias.ABC):  # B024: 0, "alias_module"
+    def method(self):
+        foo()
+
+
+class alias_module_metaclass(metaclass=abc_alias.ABCMeta):  # B024: 0, "alias_module_metaclass"
+    def method(self):
+        foo()
+
+
+class alias_name(Base):  # B024: 0, "alias_name"
+    def method(self):
+        foo()
+
+
+class alias_name_metaclass(metaclass=Meta):  # B024: 0, "alias_name_metaclass"
+    def method(self):
+        foo()
+
+
+class alias_decorator(ABC):  # safe
+    @is_abstract
+    def method(self):
+        foo()
+
+
+class other_module(foo.ABC):  # safe
+    def method(self):
+        foo()

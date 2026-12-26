@@ -50,3 +50,14 @@ test = {(), ()} # B033: 12, "()"
 test = {(value,), (value,)}
 test = {(f(),), (f(),)}
 test = {(*coords,), (*coords,)}
+
+# A real part and an imaginary part form a BinOp.
+test = {1 + 2j, 1 + 2j} # B033: 16, "1 + 2j"
+test = {-1 - 2j, -1.0 - 2j} # B033: 17, "-1.0 - 2j"
+test = {1, 1 + 0j} # B033: 11, "1 + 0j"
+test = {(1 + 2j,), (1.0 + 2j,)} # B033: 19, "(1.0 + 2j,)"
+test = {1 + 2j, 1 - 2j}
+test = {value + 2j, value + 2j}
+test = {1 + 2 + 3j, 3 + 3j}
+test = {1j + 2j, 3j}
+test = {1 * 2j, 2j}

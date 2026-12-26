@@ -681,6 +681,33 @@ for elem in some_list:
     break
 
 
+# `enumerate(x)` reads `x` while the loop runs.
+for _i, elem in enumerate(some_list):
+    some_list.remove(elem)  # B909: 4
+for i, _elem in enumerate(some_list, start=1):
+    del some_list[i]  # B909: 4
+for pair in enumerate(some_list):
+    some_list += [pair]  # B909: 4
+for i, _elem in enumerate(some_list):
+    some_list[i:] = []  # B909: 4
+for _i, (key, _value) in enumerate(mydict.items()):
+    mydict.pop(key)  # B909: 4
+
+# replacing an item keeps the size
+for i, elem in enumerate(some_list):
+    some_list[i] = elem * 2
+    some_list[i] += 1
+# a copy, or the loop ends after the mutation
+for _i, elem in enumerate(list(some_list)):
+    some_list.remove(elem)
+for _i, elem in enumerate(some_list):
+    some_list.remove(elem)
+    break
+# not the builtin
+for _i, elem in other.enumerate(some_list):
+    some_list.remove(elem)
+
+
 def exit_in_inner_loop(items):
     for elem in items:
         items.append(elem)  # B909: 8
@@ -718,3 +745,62 @@ for elem in some_list:
             break
     else:
         break
+
+
+# A `break` or `return` in a `with` or `match` block leaves the loop too.
+for elem in some_list:
+    with lock:
+        some_list.remove(elem)
+        break
+
+
+async def break_in_async_with(items):
+    for elem in items:
+        async with lock:
+            items.remove(elem)
+            break
+
+
+for elem in some_list:
+    match elem:
+        case 1:
+            some_list.remove(elem)
+            break
+
+
+def return_in_match(items):
+    for elem in items:
+        match elem:
+            case 1:
+                items.remove(elem)
+                return
+
+
+for elem in some_list:
+    match elem:
+        case 1:
+            some_list.remove(elem)
+    break
+
+
+# Without an exit the loop goes on, and a context manager may swallow the exception.
+for elem in some_list:
+    with lock:
+        some_list.remove(elem)  # B909: 8
+    match elem:
+        case 1:
+            some_list.append(elem)  # B909: 12
+        case 2:
+            break
+
+for elem in some_list:
+    with contextlib.suppress(ValueError):
+        some_list.remove(elem)  # B909: 8
+        raise ValueError
+
+# Most context managers don't swallow an exception, so the `raise` leaves the loop.
+for x in items:
+    with lock:
+        if x.bad:
+            items.remove(x)
+            raise ValueError

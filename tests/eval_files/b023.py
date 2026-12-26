@@ -559,3 +559,25 @@ def itertools_consumer_is_not_the_builtin(limits, values, list):
 
     for limit in limits:
         list(itertools.takewhile(lambda v: v < limit, values))  # B023: 47, "limit"
+
+
+def raises_calls_the_function_in_the_iteration(self, values):
+    import pytest
+    from pytest import raises as pytest_raises
+
+    for value in values:
+        self.assertRaises(ValueError, lambda: int(value))
+        self.assertRaisesRegex(ValueError, "invalid", lambda: int(value))
+        self.assertWarns(UserWarning, lambda: int(value))
+        self.assertWarnsRegex(UserWarning, "invalid", lambda: int(value))
+        pytest.raises(ValueError, lambda: int(value))
+        pytest_raises(ValueError, lambda: int(value))
+
+        # still errors: this lambda is an argument of the function that is called,
+        # or it is kept by that function
+        self.assertRaises(ValueError, functions.append, lambda: value)  # B023: 64, "value"
+        self.assertRaises(ValueError, lambda: functions.append(lambda: value))  # B023: 71, "value"
+        # the result of the function is returned
+        functions.append(pytest.warns(UserWarning, lambda: lambda: value))  # B023: 67, "value"
+        # not a function from pytest
+        self.raises(ValueError, lambda: int(value))  # B023: 44, "value"
