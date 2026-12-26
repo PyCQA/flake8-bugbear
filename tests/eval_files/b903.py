@@ -93,3 +93,15 @@ class UpdatesStaticArgument:
     @staticmethod
     def __init__(target, value):
         target.value = value
+
+
+class NoWarningsVariablePositionalArguments:
+    def __init__(self, *values):
+        self.values = values
+
+
+class NoWarningsVariableArguments:
+    def __init__(self, name, *args, **kwargs):
+        self.name = name
+        self.args = args
+        self.kwargs = kwargs
