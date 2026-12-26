@@ -849,6 +849,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
 * B950: don't count the whitespace before an ignored ``noqa``, ``type: ignore`` or
   ``pragma:`` comment. Trailing whitespace is no longer counted, as in E501.
 * B036: don't report ``raise e.with_traceback(tb)`` if ``e`` is the caught
@@ -921,7 +922,6 @@ UNRELEASED
   ``*args`` and ``**kwargs`` parameters, and names the body assigns with ``:=``,
   now count as the lambda's own, so ``for x in map(lambda *x: x, rows)`` is no
   longer reported.
-* B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
 
 26.12.21
 ~~~~~~~~
