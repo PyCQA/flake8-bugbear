@@ -2502,12 +2502,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 if (
                     isinstance(node.func, ast.Name)
                     and node.func.id in ("filter", "reduce", "map")
-                ) or (
-                    isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "reduce"
-                    and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == "functools"
-                ):
+                ) or self._call_from_module(node.func, "functools", {"reduce"}):
                     for arg in node.args:
                         if isinstance(arg, FUNCTION_NODES):
                             safe_functions.append(arg)

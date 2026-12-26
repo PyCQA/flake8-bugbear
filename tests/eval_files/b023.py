@@ -581,3 +581,22 @@ def raises_calls_the_function_in_the_iteration(self, values):
         functions.append(pytest.warns(UserWarning, lambda: lambda: value))  # B023: 67, "value"
         # not a function from pytest
         self.raises(ValueError, lambda: int(value))  # B023: 44, "value"
+
+
+def reduce_under_another_name(factors, values):
+    import functools as ft
+    from functools import reduce as fold
+
+    for factor in factors:
+        print(ft.reduce(lambda total, v: total + v * factor, values))
+        print(fold(lambda total, v: total + v * factor, values))
+
+        # still errors: this lambda is an item that reduce() returns
+        functions.append(ft.reduce(max, [lambda: factor]))  # B023: 49, "factor"
+
+
+def reduce_of_another_module(factors, values):
+    import other
+
+    for factor in factors:
+        print(other.reduce(lambda total, v: total + v * factor, values))  # B023: 56, "factor"
