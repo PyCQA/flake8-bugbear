@@ -662,7 +662,7 @@ def _statements_through_with(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             yield from _statements_through_with(statement.body)
 
 
-def _module_bound_names(stmt: ast.stmt) -> Iterator[str]:
+def _module_bound_names(stmt: ast.AST) -> Iterator[str]:
     """Names a module-level statement binds, without entering nested scopes."""
     stack: list[ast.AST] = [stmt]
     while stack:
@@ -1227,13 +1227,13 @@ def _scope_binding_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _scope_binding_nodes(child)
 
 
-def _names_shadowed_by_nested_parameters(body: list[ast.AST]) -> set[int]:
-    """ids of the `Name` nodes in `body` that refer to a parameter of a nested function.
+def _names_shadowed_in_nested_functions(body: list[ast.AST]) -> set[int]:
+    """ids of the `Name` nodes in `body` that refer to a name of a nested function.
 
-    A nested function's own parameters are not free variables of the function
-    that contains it, so reading one of them is not a read of the same name in
-    the outer scope.  Defaults and decorators are evaluated in the outer scope,
-    so only the body of a nested function sees its parameters.
+    A nested function's own parameters and local names are not free variables of
+    the function that contains it, so reading one of them is not a read of the
+    same name in the outer scope.  Defaults and decorators are evaluated in the
+    outer scope, so only the body of a nested function sees its names.
     """
     shadowed: set[int] = set()
 
@@ -1255,6 +1255,7 @@ def _names_shadowed_by_nested_parameters(body: list[ast.AST]) -> set[int]:
                 parameters.append(args.kwarg)
             inner = bound | {parameter.arg for parameter in parameters}
             inner_body = [node.body] if isinstance(node, ast.Lambda) else node.body
+            inner = inner.union(*map(_module_bound_names, inner_body))
             for child in inner_body:
                 visit(child, inner)
             return
@@ -2600,6 +2601,8 @@ class BugBearVisitor(ast.NodeVisitor):
             scope_nodes = list(
                 itertools.chain.from_iterable(map(_scope_binding_nodes, body))
             )
+            # imports, `except ... as`, and nested functions and classes bind names too
+            argnames.update(*map(_module_bound_names, body))
             bound_names = (
                 argnames
                 | {
@@ -2616,7 +2619,7 @@ class BugBearVisitor(ast.NodeVisitor):
             # find unsafe functions
             if node not in safe_functions:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
-                shadowed = _names_shadowed_by_nested_parameters(body)
+                shadowed = _names_shadowed_in_nested_functions(body)
                 errors = []
                 for name in body_nodes:
                     if capture := _match_capture_name(name):

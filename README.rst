@@ -863,6 +863,8 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B023: don't flag a name that the function binds itself with an import, an
+  ``except ... as`` clause, or a nested function or class.
 
 26.12.25
 ~~~~~~~~
