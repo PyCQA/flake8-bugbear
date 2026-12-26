@@ -581,3 +581,52 @@ def raises_calls_the_function_in_the_iteration(self, values):
         functions.append(pytest.warns(UserWarning, lambda: lambda: value))  # B023: 67, "value"
         # not a function from pytest
         self.raises(ValueError, lambda: int(value))  # B023: 44, "value"
+
+
+def names_bound_by_statements_in_the_function(values):
+    for value in values:
+
+        def imports():
+            import value
+
+            return value
+
+        def imports_from():
+            from module import other as value
+
+            return value
+
+        def catches():
+            try:
+                pass
+            except ValueError as value:
+                print(value)
+
+        def defines_function():
+            def value(): ...
+
+            return value
+
+        def defines_class():
+            class value: ...
+
+            return value
+
+        def binds_in_a_nested_function():
+            def inner():
+                import value
+
+                return value
+
+            return inner, value  # B023: 26, "value"
+
+        functions.extend(
+            [
+                imports,
+                imports_from,
+                catches,
+                defines_function,
+                defines_class,
+                binds_in_a_nested_function,
+            ]
+        )
