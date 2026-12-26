@@ -856,6 +856,17 @@ UNRELEASED
 
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
+* B950: count only the whitespace before a long URL or path when deciding whether
+  to skip it, as in E501. A trailing newline or trailing spaces no longer count.
+* B035: report a tuple of constants used as a dict comprehension key, such
+  as ``{(1, "a"): item for item in items}``.
+* B006: also check the defaults of a ``lambda``, which are evaluated
+  when the lambda is created and shared between calls, as in
+  ``lambda a=[]: a``.
+
+26.12.25
+~~~~~~~~
+
 * B033: detect duplicate complex literals in sets, such as ``{1 + 2j, 1 + 2j}``.
 * B902: accept underscore-prefixed canonical first arguments (such as ``_self``
   or ``_cls``), ``metacls`` for ``__new__`` on classes without an explicit
