@@ -3587,6 +3587,17 @@ class BugBearVisitor(ast.NodeVisitor):
                 expected_first_args = B902_SELF
                 kind = "instance"
 
+        if node.name == "__init_subclass__":
+            expected_first_args = expected_first_args + ["subcls", "submetacls"]
+        elif node.name == "__new__" and kind == "class":
+            # Metaclasses inherited through an indirect base aren't listed in
+            # `bases`, yet their `__new__` often names the class `metacls`.
+            expected_first_args = expected_first_args + ["metacls"]
+
+        allowed_first_args = set(expected_first_args) | {
+            "_" + arg for arg in expected_first_args
+        }
+
         args = getattr(node.args, "posonlyargs", []) + node.args.args
         vararg = node.args.vararg
         kwarg = node.args.kwarg
@@ -3608,7 +3619,7 @@ class BugBearVisitor(ast.NodeVisitor):
             actual_first_arg = "(none)"
             err_node = node
 
-        if actual_first_arg not in expected_first_args:
+        if actual_first_arg not in allowed_first_args:
             if not actual_first_arg.startswith(("(", "*")):
                 actual_first_arg = repr(actual_first_arg)
             self.add_error(
