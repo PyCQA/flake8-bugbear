@@ -174,3 +174,25 @@ def nested_b008(a=random.randint(0, dt.datetime.now().year)):  # B008: 18 # B008
 # Ignore lambda contents since they are evaluated at call time.
 def foo(f=lambda x: print(x)):
     f(1)
+
+
+# A lambda's defaults are evaluated when the lambda is created and shared
+# between calls, just like a function's defaults.
+lambda_mutable_default = lambda a=[]: a  # B006: 34
+lambda_call_default = lambda a=compute(): a  # call defaults are not reported
+lambda_kwonly_mutable_default = lambda *, a={}: a  # B006: 44
+
+
+def lambda_default_in_function_default(f=lambda a=[]: a):  # B006: 50
+    pass
+
+
+# The lambda body is evaluated at call time, so this is fine.
+lambda_mutable_body = lambda: []
+
+
+# A call in a lambda's default is a common way to capture a value on
+# purpose, for example in a loop, so it is not reported.
+callbacks = []
+for i in range(3):
+    callbacks.append(lambda v=str(i): v)
