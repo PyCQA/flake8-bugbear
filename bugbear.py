@@ -1283,6 +1283,73 @@ def _node_binds_local(node: ast.AST, local: str) -> bool:
     return isinstance(node, ast.MatchMapping) and node.rest == local
 
 
+def _loop_body_shadows_local(
+    body: Sequence[ast.stmt],
+    source: str,
+    name: str,
+    local: str,
+    source_modules: set[str],
+) -> bool:
+    for stmt in body:
+        for node in _scope_binding_nodes(stmt):
+            if _node_binds_local(node, local) and not _binds_from_source(
+                node, source, name, source_modules, local
+            ):
+                return True
+    return False
+
+
+def _find_active_branch(
+    branches: Sequence[Sequence[ast.stmt]], active_nodes: set[int]
+) -> Sequence[ast.stmt] | None:
+    for branch in branches:
+        if any(id(s) in active_nodes for s in branch):
+            return branch
+    return None
+
+
+def _active_try_or_match_branch(
+    stmt: ast.stmt, local: str, active_nodes: set[int]
+) -> tuple[Sequence[ast.stmt] | None, bool]:
+    if isinstance(stmt, ast.Try) or (
+        hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)
+    ):
+        branch = _find_active_branch(
+            (stmt.body, stmt.orelse, stmt.finalbody), active_nodes
+        )
+        if branch is not None:
+            return branch, False
+        for handler in stmt.handlers:
+            if id(handler) in active_nodes:
+                return handler.body, handler.name == local
+    elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+        for case in stmt.cases:
+            if id(case) in active_nodes:
+                binds = any(
+                    _node_binds_local(n, local) for n in ast.walk(case.pattern)
+                )
+                return case.body, binds
+    return None, False
+
+
+def _active_stmt_branch(
+    stmt: ast.stmt, local: str, active_nodes: set[int]
+) -> tuple[Sequence[ast.stmt] | None, bool]:
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        binds = local in names_from_assignments(stmt.target)
+        return _find_active_branch((stmt.body, stmt.orelse), active_nodes), binds
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        binds = any(
+            item.optional_vars is not None
+            and local in names_from_assignments(item.optional_vars)
+            for item in stmt.items
+        )
+        return _find_active_branch((stmt.body,), active_nodes), binds
+    if isinstance(stmt, (ast.If, ast.While)):
+        return _find_active_branch((stmt.body, stmt.orelse), active_nodes), False
+    return _active_try_or_match_branch(stmt, local, active_nodes)
+
+
 def _walk_body_shadow_state(
     body: Sequence[ast.stmt],
     source: str,
@@ -1294,93 +1361,27 @@ def _walk_body_shadow_state(
 ) -> bool:
     for stmt in body:
         if active_nodes is not None and id(stmt) in active_nodes:
-            if isinstance(stmt, (ast.For, ast.AsyncFor)):
-                if local in names_from_assignments(stmt.target):
-                    shadowed = True
-                for branch in (stmt.body, stmt.orelse):
-                    if any(id(s) in active_nodes for s in branch):
-                        return _walk_body_shadow_state(
-                            branch,
-                            source,
-                            name,
-                            local,
-                            source_modules,
-                            shadowed,
-                            active_nodes,
-                        )
-            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
-                if any(
-                    item.optional_vars is not None
-                    and local in names_from_assignments(item.optional_vars)
-                    for item in stmt.items
-                ):
-                    shadowed = True
-                if any(id(s) in active_nodes for s in stmt.body):
-                    return _walk_body_shadow_state(
-                        stmt.body,
-                        source,
-                        name,
-                        local,
-                        source_modules,
-                        shadowed,
-                        active_nodes,
-                    )
-            elif isinstance(stmt, (ast.If, ast.While)):
-                for branch in (stmt.body, stmt.orelse):
-                    if any(id(s) in active_nodes for s in branch):
-                        return _walk_body_shadow_state(
-                            branch,
-                            source,
-                            name,
-                            local,
-                            source_modules,
-                            shadowed,
-                            active_nodes,
-                        )
-            elif isinstance(stmt, ast.Try) or (
-                hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)
+            branch, binds = _active_stmt_branch(stmt, local, active_nodes)
+            if binds:
+                shadowed = True
+            if (
+                isinstance(stmt, (ast.For, ast.AsyncFor, ast.While))
+                and branch is not None
+                and _loop_body_shadows_local(
+                    stmt.body, source, name, local, source_modules
+                )
             ):
-                for branch in (stmt.body, stmt.orelse, stmt.finalbody):
-                    if any(id(s) in active_nodes for s in branch):
-                        return _walk_body_shadow_state(
-                            branch,
-                            source,
-                            name,
-                            local,
-                            source_modules,
-                            shadowed,
-                            active_nodes,
-                        )
-                for handler in stmt.handlers:
-                    if id(handler) in active_nodes:
-                        if handler.name == local:
-                            shadowed = True
-                        return _walk_body_shadow_state(
-                            handler.body,
-                            source,
-                            name,
-                            local,
-                            source_modules,
-                            shadowed,
-                            active_nodes,
-                        )
-            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
-                for case in stmt.cases:
-                    if id(case) in active_nodes:
-                        if any(
-                            _node_binds_local(n, local)
-                            for n in ast.walk(case.pattern)
-                        ):
-                            shadowed = True
-                        return _walk_body_shadow_state(
-                            case.body,
-                            source,
-                            name,
-                            local,
-                            source_modules,
-                            shadowed,
-                            active_nodes,
-                        )
+                shadowed = True
+            if branch is not None:
+                return _walk_body_shadow_state(
+                    branch,
+                    source,
+                    name,
+                    local,
+                    source_modules,
+                    shadowed,
+                    active_nodes,
+                )
             return shadowed
         nodes = list(_scope_binding_nodes(stmt))
         if any(
@@ -1505,9 +1506,9 @@ class BugBearVisitor(ast.NodeVisitor):
     )
     # A whole-body scan depends on the scope and the incoming binding state,
     # not on the particular call that prompted the lookup.
-    _body_shadows: dict[tuple[ast.AST, ast.stmt | None, str, str, str, bool, bool], bool] = field(
-        factory=dict, init=False
-    )
+    _body_shadows: dict[
+        tuple[ast.AST, ast.stmt | None, str, str, str, bool, bool], bool
+    ] = field(factory=dict, init=False)
     # Names a module (itertools) is imported as in this module.
     _module_names: dict[str, set[str]] = field(factory=dict, init=False)
     # Names imported from a module (itertools) under another name, to the

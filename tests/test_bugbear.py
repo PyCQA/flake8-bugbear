@@ -393,6 +393,24 @@ def test_global_declarations_restore_module_shadow_state(
             "    len([])\n",
             [],
         ),
+        (
+            "B018",
+            "import mylib\n"
+            "def f(xs):\n"
+            "    for x in xs:\n"
+            "        len(x)\n"
+            "        from mylib import len\n",
+            [],
+        ),
+        (
+            "B018",
+            "import mylib\n"
+            "def g(xs):\n"
+            "    while True:\n"
+            "        sorted(xs)\n"
+            "        sorted = mylib.sort_in_place\n",
+            [],
+        ),
     ],
 )
 def test_local_shadow_state_uses_binding_at_call(
