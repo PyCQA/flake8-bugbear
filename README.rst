@@ -854,6 +854,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B041: ignore repeated pairs when a dictionary unpacking or an intervening
+  value can make the later assignment necessary.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
