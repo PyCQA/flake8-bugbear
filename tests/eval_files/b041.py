@@ -83,3 +83,19 @@ test = {"origin": 1 + 2j, "origin": 1 - 2j}
 
 # A complex key with no imaginary part can overwrite the corresponding real key.
 test = {1: "first", 1 + 0j: "other", 1: "first"}
+
+# Overwriting a value with an equal number can still change its type.
+test = {
+    "enabled": 1,
+    "enabled": True,
+    "enabled": 1,
+    "enabled": 1,  # B041: 4
+}
+test = {"count": -1, "count": -1.0, "count": -1 + 0j}
+
+# Tuple keys follow dict equality, but nested values retain their types.
+test = {
+    (True,): (a, (1,)),
+    (1,): (a, (1.0,)),
+    (1 + 0j,): (a, (1.0,)),  # B041: 4
+}
