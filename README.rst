@@ -863,6 +863,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B024: don't report an abstract base class whose only method is
+  ``__subclasshook__``, such as rich's ``RichRenderable``. It is there for
+  ``isinstance()`` checks, and making the hook abstract would break subclasses.
 * B023: don't flag a lambda that only the iterator of an inner loop calls, as in
   ``for chunk in iter(lambda: f.read(8192), b"")`` or a loop over
   ``itertools.takewhile(lambda v: v < limit, values)``.
