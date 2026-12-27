@@ -861,6 +861,11 @@ UNRELEASED
 
 * B046: detect mutable elements inside tuple literals passed to
   ``dict.fromkeys()``, as in ``dict.fromkeys(keys, (0, []))``.
+* B006: report a mutable literal or comprehension that a conditional
+  expression, the last operand of ``and``/``or``, or ``:=`` can return as the
+  default, such as ``def f(a=[] if flag else None)``.
+* B041: don't flag equal values of different types, such as ``1`` and ``True``,
+  even inside tuples.
 
 26.12.27
 ~~~~~~~~
