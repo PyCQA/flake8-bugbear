@@ -27,3 +27,16 @@ def restored_builtin(items):
     for item in items:
         items = set(items)
         items.remove(item)
+
+
+iter = list
+for item in iter(items):
+    items.remove(item)
+
+from builtins import iter
+
+enumerate = lambda values: list(values)
+for item in iter(enumerate(items)):
+    items.remove(item)
+
+from builtins import enumerate

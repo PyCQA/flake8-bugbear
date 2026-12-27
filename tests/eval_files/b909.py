@@ -681,6 +681,41 @@ for elem in some_list:
     break
 
 
+# One-argument iter() reads the same iterable and preserves its keys.
+for elem in iter(some_list):
+    some_list.remove(elem)  # B909: 4
+for key, value in iter(mydict.items()):
+    mydict[key] = value
+    mydict.pop(key)  # B909: 4
+
+# Neither wrapper makes a copy, in either order.
+for i, elem in enumerate(iter(some_list)):
+    some_list[i] = elem
+    some_list.remove(elem)  # B909: 4
+for _i, (key, _value) in iter(enumerate(mydict.items())):
+    mydict.pop(key)  # B909: 4
+
+# A copy, a callable with a sentinel, or a different function.
+for elem in iter(list(some_list)):
+    some_list.remove(elem)
+for _i, elem in enumerate(iter(list(some_list))):
+    some_list.remove(elem)
+for _elem in iter(source, None):
+    source.clear()
+
+
+def shadowed_iter(items, iter):
+    for item in iter(items):
+        items.remove(item)
+    for _i, item in enumerate(iter(items)):
+        items.remove(item)
+
+
+def shadowed_module(items, builtins):
+    for item in builtins.iter(items):
+        items.remove(item)
+
+
 # `enumerate(x)` reads `x` while the loop runs.
 for _i, elem in enumerate(some_list):
     some_list.remove(elem)  # B909: 4

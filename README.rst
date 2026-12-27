@@ -115,7 +115,8 @@ expressions to remove string fragments.
 **B006**: Do not use mutable data structures for argument defaults.  They
 are created during function definition time. All calls to the function
 reuse this one instance of that data structure, persisting changes
-between them.
+between them.  The same is true for the default of a ``typing.NamedTuple``
+field: all instances created without a value for the field share it.
 
 .. code-block:: python
 
@@ -551,7 +552,7 @@ More examples: `B040 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B042**: Exception classes with a custom `__init__` should pass all args to `super().__init__()` to work correctly with `copy.copy` and `pickle`.
 Both `BaseException.__reduce__` and `BaseException.__str__` rely on the `args` attribute being set correctly, which is set in `BaseException.__new__` and `BaseException.__init__`.
 If you define `__init__` yourself without passing all arguments to `super().__init__` it is very easy to break pickling, especially if they pass keyword arguments which both
-`BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters.
+`BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters, unless the class defines ``__reduce__`` or ``__reduce_ex__`` to pass them on.
 You can also assign all arguments to ``self.args`` after the call, as in ``self.args = (foo, bar)``.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
@@ -602,8 +603,8 @@ This also applies when the result is only used through ``not``/``and``/``or`` or
 assignment in a condition (e.g. ``if (i := s.find(x)):``).
 This is a name-based check, so it can fire on unrelated objects that also define a ``find`` method
 (such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
-``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")`` or
-``soup.find("div", {"class": "price"})``.
+``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")``,
+``soup.find("div", {"class": "price"})`` or, with a class, ``tree.find(exp.Table)``.
 
 .. _B049:
 
@@ -630,7 +631,10 @@ syntactically invalid in Python 2. In Python 3 ``return x`` can be used
 in a generator as a return value in conjunction with ``yield from``.
 Users coming from Python 2 may expect the old behavior which might lead
 to bugs.  Use native ``async def`` coroutines or mark intentional
-``return x`` usage with ``# noqa`` on the same line.
+``return x`` usage with ``# noqa`` on the same line. ``return None`` is
+allowed, since it does the same as a ``return`` without a value. Functions
+decorated with ``@types.coroutine`` are allowed too, since the value they return
+is the result of awaiting them.
 
 .. _B902:
 
@@ -638,11 +642,12 @@ to bugs.  Use native ``async def`` coroutines or mark intentional
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
-either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
-use ``metacls``, ``mcs`` or ``mcls``. An underscore-prefixed version of an
-accepted name (such as ``_self`` or ``_cls``) is also accepted, ``subcls`` and
-``submetacls`` are accepted for ``__init_subclass__``, and ``metacls`` is
-accepted for ``__new__`` even when ``type`` isn't an explicit base.
+either bare or dotted such as ``abc.ABCMeta``, or from another metaclass defined
+in the same module). Class methods of metaclasses can use ``metacls``, ``mcs`` or
+``mcls``. An underscore-prefixed version of an accepted name (such as ``_self``
+or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
+``__init_subclass__``, and ``metacls`` is accepted for ``__new__`` even when
+``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
 
@@ -689,7 +694,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` and ``iter(x)`` are checked against ``x``.
 
 .. _B910:
 
@@ -857,6 +862,28 @@ UNRELEASED
 * B006: report a mutable literal or comprehension that a conditional
   expression, the last operand of ``and``/``or``, or ``:=`` can return as the
   default, such as ``def f(a=[] if flag else None)``.
+
+26.12.27
+~~~~~~~~
+
+* B906: don't report a method that passes a visit function to another function,
+  as in ``map(self.visit, node.args)``.
+* B041: recognize complex literals like ``1 + 2j`` in dictionary keys and values,
+  including when a key like ``1 + 0j`` overwrites ``1``.
+* B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8
+  does.
+* B902: treat classes inheriting from a metaclass defined in the same module as
+  metaclasses, so their methods can take ``cls``.
+* B904: don't report re-raising a caught exception bound to a non-lowercase
+  name, such as ``except ValueError as E: raise E``.
+* B903: also report classes whose ``__init__`` annotates the attributes it
+  assigns, as in ``self.x: int = x``.
+* B041: ignore repeated pairs when a dictionary unpacking or an intervening
+  value can make the later assignment necessary.
+* B035: report complex literals used as static dict comprehension keys,
+  such as ``{1 + 2j: item for item in items}``.
+* B909: check loops over ``iter(x)`` for mutations of ``x``, including when
+  nested with ``enumerate()``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
@@ -866,6 +893,25 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B023: recognize ``functools.reduce()`` imported under another name.
+* B024, B027: recognize abstract methods and properties defined in an ``if`` or ``try``.
+* B006 and B039: detect lists built by repetition or concatenation, as in
+  ``def f(row=[0] * 3): ...``.
+* B901: don't report ``return None``, which does the same as ``return``.
+* B901: don't report functions decorated with ``@types.coroutine``, whose return
+  value is the result of awaiting them.
+* B048: don't report calls that search for a class, as in ``tree.find(exp.Table)``.
+* B031: also check loops over ``enumerate(groupby(...))``.
+* B903: don't flag classes whose ``__init__`` takes ``*args`` or ``**kwargs``,
+  since a namedtuple can't.
+* B023: don't flag a name that the function binds itself with an import, an
+  ``except ... as`` clause, or a nested function or class.
+* B006: also check the defaults of ``typing.NamedTuple`` fields, as in
+  ``tags: list[str] = []``. All instances created without a value for the
+  field share its default. (#253)
+* B042: don't report keyword-only parameters or ``**kwargs`` on an exception
+  class that defines ``__reduce__`` or ``__reduce_ex__`` and passes a message
+  to ``super().__init__()``.
 
 26.12.25
 ~~~~~~~~

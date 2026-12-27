@@ -39,3 +39,8 @@
 # The spaces before an ignored comment don't count
 value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # noqa
 value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # type: ignore
+
+# flake8 accepts noqa in any case
+value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # NOQA
+value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # NoQA: F401
+value = "a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b a b "  # type: ignore # NOQA: F401

@@ -30,6 +30,28 @@ def visit_If():
         a_visit_function()
 
 
+# a visit function passed to another function is called there
+def visit_List(self, node):
+    return list(map(self.visit, node.elts))
+
+
+def visit_Tuple(self, node):
+    apply_to_all(node.elts, function=generic_visit)
+
+
+def visit_Set(self, node):
+    return process(node.elts, self._visit_child)
+
+
+# error, `visited` and `visitor` aren't visit functions
+def visit_Dict(self, node):  # B906: 0
+    self.nodes.update(self.visited, node.keys)
+
+
+def visit_Call(self, node):  # B906: 0
+    self.nodes.append(visitor)
+
+
 # not a valid AST class, no error
 def visit_foo(): ...
 

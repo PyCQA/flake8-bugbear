@@ -72,3 +72,9 @@ single_tuple_key = {(1,): i for i in range(3)}  # B035: 20, (1,)
 # OK - a tuple key that varies with the loop variable
 varying_tuple_key = {(i, "a"): i for i in range(3)}
 named_tuple_key = {(CONST_KEY_VAR, i): i for i in range(3)}
+
+# Complex literals are represented as addition or subtraction.
+complex_key = {1 + 2j: i for i in range(3)}  # B035: 15, 1 + 2j
+complex_tuple = {(-1 - 2j,): i for i in range(3)}  # B035: 17, (-1 - 2j,)
+varying_real = {i + 2j: i for i in range(3)}
+varying_imag = {1 + i * 2j: i for i in range(3)}

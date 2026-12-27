@@ -53,3 +53,25 @@ except* ImportError:
                 raise ValueError
             except* ValueError:
                 raise Exception # B904: 16, "*"
+
+
+try:
+    raise ValueError
+except* ValueError as E:
+    raise E
+except* TypeError as myError:
+    raise myError
+except* KeyError as _:
+    raise _
+except* RuntimeError as E:
+    try:
+        cleanup()
+    except* OSError as err:
+        assert err
+        raise E
+except* ArithmeticError as err:
+    assert err
+    if "abc":
+        raise TypeError  # B904: 8, "*"
+    MyError = TypeError("new")
+    raise MyError  # B904: 4, "*"
