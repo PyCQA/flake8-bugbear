@@ -131,6 +131,7 @@ B018_ARITHMETIC_OPERATORS = (
 # away, which is what a bare `iter(x)` is usually for.
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
 B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
+B018_DISPLAYS = (ast.List, ast.Set, ast.Dict, ast.Tuple)
 B018_RAISING_BLOCKS = (
     ast.Try,
     ast.With,
@@ -3799,17 +3800,22 @@ class BugBearVisitor(ast.NodeVisitor):
     def check_for_b018(self, node: ast.AST) -> None:
         if not isinstance(node, ast.Expr):
             return
+        # directly in a `try` or `with` block, an expression may be there only to
+        # see it raise
+        in_raising_block = bool(self.node_stack) and isinstance(
+            self.node_stack[-1], B018_RAISING_BLOCKS
+        )
         if (
-            isinstance(
-                node.value,
-                (
-                    ast.List,
-                    ast.Set,
-                    ast.Dict,
-                    ast.Tuple,
-                ),
-            )
-            or (
+            (
+                isinstance(node.value, B018_DISPLAYS)
+                # `os.fork, os.waitpid` in a `try` checks that both exist, but
+                # `f(),` is a call with a dangling comma, wherever it is
+                and not (
+                    in_raising_block
+                    and _is_useless_operation(node.value)
+                    and not _is_constant_display(node.value)
+                )
+            ) or (
                 isinstance(node.value, ast.Constant)
                 and (
                     isinstance(node.value.value, (int, float, complex, bytes, bool))
@@ -3869,10 +3875,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 # generator expression, which `iter()` is called on, the defaults
                 # of a lambda, and the arguments of a lazy builtin, which it checks
                 # right away: `(x for x in 1)`, `lambda x=1 / 0: x` or `zip(1)`
-                and not (
-                    self.node_stack
-                    and isinstance(self.node_stack[-1], B018_RAISING_BLOCKS)
-                )
+                and not in_raising_block
             )
         ):
             self.add_error("B018", node, node.value.__class__.__name__)
@@ -5339,6 +5342,14 @@ def _is_visit_function(node: ast.expr) -> bool:
     else:
         return False
     return "visit" in name.split("_")
+
+
+def _is_constant_display(node: ast.expr) -> bool:
+    """Whether a list, set, dict or tuple display only holds constants."""
+    return all(
+        isinstance(child, (*B018_DISPLAYS, ast.Constant, ast.expr_context))
+        for child in ast.walk(node)
+    )
 
 
 def _fits_str_find(node: ast.Call) -> bool:
