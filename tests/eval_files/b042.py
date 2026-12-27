@@ -3,6 +3,7 @@ import builtins
 import configparser
 import contextlib
 import enum
+import functools
 import typing
 from typing import overload
 
@@ -161,6 +162,44 @@ class ReduceWithExplicitBaseError(Exception):
         self.consumed = consumed
     def __reduce__(self):
         return type(self), (self.args[0], self.consumed)
+
+# __reduce__ can also pass on keyword arguments, e.g. with functools.partial
+class ReduceKwonlyError(Exception):
+    def __init__(self, message, *, code):
+        super().__init__(message)
+        self.code = code
+    def __reduce__(self):
+        return functools.partial(type(self), code=self.code), self.args
+
+class ReduceOnlyKwonlyError(Exception):
+    def __init__(self, *, code):
+        super().__init__(f"code {code}")
+        self.code = code
+    def __reduce__(self):
+        return functools.partial(type(self), code=self.code), ()
+
+class ReduceExKwargsError(Exception):
+    def __reduce_ex__(self, protocol):
+        return functools.partial(type(self), **self.extra), self.args
+    def __init__(self, message, **extra):
+        Exception.__init__(self, message)
+        self.extra = extra
+
+class ReduceKwonlyNoMessageError(Exception):
+    def __init__(self, *, code):  # B042: 4
+        super().__init__()
+        self.code = code
+    def __reduce__(self): ...
+
+class ReduceKwargsNoMessageError(Exception):
+    def __init__(self, message, **extra):  # B042: 4
+        super().__init__(**extra)
+    def __reduce__(self): ...
+
+class GetstateKwonlyError(Exception):
+    def __init__(self, message, *, code):  # B042: 4
+        super().__init__(message)
+    def __getstate__(self): ...
 
 # without a message the default __str__ is still empty
 class ReduceNoMessageError(Exception):
