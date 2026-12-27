@@ -4700,6 +4700,17 @@ class BugBearVisitor(ast.NodeVisitor):
             enumerated = True
             iterable = iterable.args[0]
             target = None
+        # iter(x) preserves the loop's keys. iter(callable, sentinel) calls
+        # its first argument instead of iterating over it.
+        elif (
+            isinstance(iterable, ast.Call)
+            and isinstance(iterable.func, ast.Name)
+            and iterable.func.id == "iter"
+            and len(iterable.args) == 1
+            and not iterable.keywords
+            and self._b909_is_builtin(iterable.func)
+        ):
+            iterable = iterable.args[0]
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
         if (
             isinstance(iterable, ast.Call)
