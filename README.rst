@@ -863,6 +863,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B048: ignore searches with a compiled regular expression, such as
+  ``soup.find(re.compile("^h[1-6]$"))``, which ``str.find()`` cannot accept.
 * B909: track live mutations per control-flow path so ``continue`` preserves
   mutations from enclosing blocks while unconditional exits after ``if``/``else``
   still clear them.
