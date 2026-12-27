@@ -3374,10 +3374,29 @@ class BugBearVisitor(ast.NodeVisitor):
             and node.func.attr in ("find", "rfind")
             and (node.args or node.keywords)
             and _fits_str_find(node)
+            and self._is_used_as_boolean(node)
         ):
             return
-        if self._is_used_as_boolean(node):
-            self.add_error("B048", node)
+        # BeautifulSoup accepts a compiled pattern as a tag filter.
+        if node.args and self._is_compiled_regex(node.args[0]):
+            return
+        self.add_error("B048", node)
+
+    def _is_compiled_regex(self, node: ast.expr) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if not self._call_from_module(func, "re", {"compile"}):
+            return False
+        # The resolver checks shadowing for bare names, but not module aliases.
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            module = func.value.id
+            return not any(
+                isinstance(ctx.node, FUNCTION_NODES)
+                and module in _function_arg_names(ctx.node.args)
+                for ctx in self.contexts
+            )
+        return True
 
     def _is_used_as_boolean(self, node: ast.expr) -> bool:
         # node is the node currently being visited, so it sits on top of the

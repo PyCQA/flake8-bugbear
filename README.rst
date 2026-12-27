@@ -859,6 +859,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B048: ignore searches with a compiled regular expression, such as
+  ``soup.find(re.compile("^h[1-6]$"))``, which ``str.find()`` cannot accept.
+
 26.12.27
 ~~~~~~~~
 
