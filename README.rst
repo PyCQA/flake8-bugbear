@@ -859,6 +859,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B041: don't flag equal values of different types, such as ``1`` and ``True``,
+  even inside tuples.
+
 26.12.27
 ~~~~~~~~
 
