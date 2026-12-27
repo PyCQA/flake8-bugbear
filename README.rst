@@ -865,6 +865,8 @@ UNRELEASED
   assigns, as in ``self.x: int = x``.
 * B041: ignore repeated pairs when a dictionary unpacking or an intervening
   value can make the later assignment necessary.
+* B035: report complex literals used as static dict comprehension keys,
+  such as ``{1 + 2j: item for item in items}``.
 * B909: check loops over ``iter(x)`` for mutations of ``x``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.

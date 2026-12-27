@@ -539,6 +539,42 @@ def _to_name_str(node: ast.expr | None) -> str | None:
         return None
 
 
+def _literal_value(key: ast.expr) -> tuple[bool, Any]:
+    """Return whether a set element or dict key is a known literal, and its value."""
+    if isinstance(key, ast.Constant):
+        return True, key.value
+    if (
+        isinstance(key, ast.UnaryOp)
+        and isinstance(key.op, (ast.UAdd, ast.USub))
+        and isinstance(key.operand, ast.Constant)
+        and isinstance(key.operand.value, (int, float, complex))
+    ):
+        # A leading sign is a separate AST node, even for a literal.
+        value = key.operand.value
+        return True, -value if isinstance(key.op, ast.USub) else +value
+    if (
+        isinstance(key, ast.BinOp)
+        and isinstance(key.op, (ast.Add, ast.Sub))
+        and isinstance(key.right, ast.Constant)
+        and isinstance(key.right.value, complex)
+    ):
+        # literal_eval only accepts a signed real part before +/- Nj.
+        try:
+            return True, ast.literal_eval(key)
+        except (ValueError, OverflowError):
+            return False, None
+    if isinstance(key, ast.Tuple):
+        # A tuple of constants is as static as a bare constant.
+        values = []
+        for elt in key.elts:
+            is_static, value = _literal_value(elt)
+            if not is_static:
+                return False, None
+            values.append(value)
+        return True, tuple(values)
+    return False, None
+
+
 def _is_string(node: ast.expr) -> bool:
     return isinstance(node, ast.JoinedStr) or (
         isinstance(node, ast.Constant) and isinstance(node.value, str)
@@ -3414,30 +3450,7 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.value is None:
             return
 
-        def static_value(key: ast.expr) -> tuple[bool, Any]:
-            if isinstance(key, ast.Constant):
-                return True, key.value
-            if (
-                isinstance(key, ast.UnaryOp)
-                and isinstance(key.op, (ast.UAdd, ast.USub))
-                and isinstance(key.operand, ast.Constant)
-                and isinstance(key.operand.value, (int, float, complex))
-            ):
-                # A leading sign is a separate AST node, even for a literal.
-                value = key.operand.value
-                return True, -value if isinstance(key.op, ast.USub) else +value
-            if isinstance(key, ast.Tuple):
-                # A tuple of constants is as static as a bare constant.
-                values = []
-                for elt in key.elts:
-                    is_static, value = static_value(elt)
-                    if not is_static:
-                        return False, None
-                    values.append(value)
-                return True, tuple(values)
-            return False, None
-
-        is_static, value = static_value(node.key)
+        is_static, value = _literal_value(node.key)
         if is_static:
             self.add_error("B035", node.key, value)
         elif isinstance(node.key, ast.Name):
@@ -4325,40 +4338,10 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B032", node)
 
     def check_for_b033(self, node: ast.Set) -> None:
-        unknown = object()
-
-        def literal_value(elt: ast.expr) -> Any:
-            if isinstance(elt, ast.Constant):
-                return elt.value
-            if (
-                isinstance(elt, ast.UnaryOp)
-                and isinstance(elt.op, (ast.UAdd, ast.USub))
-                and isinstance(elt.operand, ast.Constant)
-                and isinstance(elt.operand.value, (int, float, complex))
-            ):
-                value = elt.operand.value
-                return -value if isinstance(elt.op, ast.USub) else +value
-            if (
-                isinstance(elt, ast.BinOp)
-                and isinstance(elt.op, (ast.Add, ast.Sub))
-                and isinstance(elt.right, ast.Constant)
-                and isinstance(elt.right.value, complex)
-            ):
-                # literal_eval only accepts a signed real part before +/- Nj.
-                try:
-                    return ast.literal_eval(elt)
-                except (ValueError, OverflowError):
-                    return unknown
-            if isinstance(elt, ast.Tuple):
-                items = tuple(literal_value(item) for item in elt.elts)
-                if unknown not in items:
-                    return items
-            return unknown
-
         seen = set()
         for elt in node.elts:
-            value = literal_value(elt)
-            if value is unknown:
+            is_static, value = _literal_value(elt)
+            if not is_static:
                 continue
             if value in seen:
                 # quote a signed number as written: `-1j`, not `(-0-1j)`
