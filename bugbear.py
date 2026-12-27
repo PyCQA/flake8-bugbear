@@ -1365,7 +1365,8 @@ class BugBearVisitor(ast.NodeVisitor):
     NODE_WINDOW_SIZE = 4
     _b023_seen: set[ast.Name] = field(factory=set, init=False)
     # Lambdas whose defaults were already checked as part of an enclosing
-    # function or ContextVar default, so they are not checked again.
+    # function, NamedTuple field or ContextVar default, so they are not
+    # checked again.
     _b006_checked_lambdas: set[int] = field(factory=set, init=False)
     _closure_reads_cache: dict[int, set[str]] = field(factory=dict, init=False)
     _symtable_root: Any = field(default=False, init=False)
@@ -1933,6 +1934,7 @@ class BugBearVisitor(ast.NodeVisitor):
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         if node.value is not None:
             self.check_for_b003(node.target)
+        self.check_for_b006_in_namedtuple(node)
         self.check_for_b032(node)
         self.check_for_b040_usage(node.value)
         self.check_for_b916([node.target], node.value)
@@ -2101,6 +2103,31 @@ class BugBearVisitor(ast.NodeVisitor):
                 err for err in visitor.errors if err.message.startswith("B006")
             ]
         self.errors.extend(visitor.errors)
+
+    def check_for_b006_in_namedtuple(self, node: ast.AnnAssign) -> None:
+        """Check the default of a ``typing.NamedTuple`` field.
+
+        It becomes an argument default of the generated ``__new__``, so all
+        instances created without a value for the field share it.
+        """
+        class_node = self.contexts[-1].node
+        if (
+            node.value is None
+            or not node.simple
+            or not isinstance(class_node, ast.ClassDef)
+            or not any(
+                self._call_from_module(base, module, {"NamedTuple"})
+                for base in class_node.bases
+                for module in ("typing", "typing_extensions")
+            )
+        ):
+            return
+        visitor = FunctionDefDefaultsVisitor(error_codes["B006"], error_codes["B008"])
+        visitor.visit(node.value)
+        self._b006_checked_lambdas.update(visitor.lambda_ids)
+        self.errors.extend(
+            err for err in visitor.errors if err.message.startswith("B006")
+        )
 
     def check_for_b039(self, node: ast.Call) -> None:
         func = node.func.value if isinstance(node.func, ast.Subscript) else node.func
