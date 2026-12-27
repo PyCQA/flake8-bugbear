@@ -2048,13 +2048,16 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b041(self, node: ast.Dict) -> None:
         # Complain if there are duplicate key-value pairs in a dictionary literal.
-        def convert_to_value(item: ast.expr) -> Any:
+        def convert_to_value(item: ast.expr, *, typed: bool = False) -> Any:
             if isinstance(item, ast.Tuple):
-                return tuple(convert_to_value(i) for i in item.elts)
+                return tuple(convert_to_value(i, typed=typed) for i in item.elts)
             if isinstance(item, ast.Name):
                 return B041VariableKeyType(item.id)
             is_static, value = _literal_value(item)
-            return value if is_static else B041UnhandledKeyType()
+            if not is_static:
+                return B041UnhandledKeyType()
+            # 1 and True are the same key, but the type of the last value matters.
+            return (type(value), value) if typed else value
 
         last_values: dict[Any, Any] = {}
         for key_node, value_node in zip(node.keys, node.values, strict=True):
@@ -2063,7 +2066,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 last_values.clear()
                 continue
             key = convert_to_value(key_node)
-            value = convert_to_value(value_node)
+            value = convert_to_value(value_node, typed=True)
             if key in last_values and last_values[key] == value:
                 self.add_error("B041", key_node)
             last_values[key] = value
