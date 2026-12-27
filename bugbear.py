@@ -5081,13 +5081,17 @@ class B909Checker(ast.NodeVisitor):
     def visit_If(self, node: ast.If) -> None:
         iterable_rebound = self._iterable_rebound
         self.visit(node.test)
-        self._conditional_block = self._new_block()
+        self._conditional_block = first_block = self._new_block()
         self.visit(node.body)
         self._iterable_rebound = iterable_rebound
         self._conditional_block = self._new_block()
         self.visit(node.orelse)
         self._iterable_rebound = iterable_rebound
-        self._conditional_block = self._new_block()
+        after_block = self._new_block()
+        # Execution continues after the if from any branch that didn't exit.
+        for block in [b for b in self.mutations if b >= first_block and b != after_block]:
+            self.mutations[after_block].extend(self.mutations.pop(block))
+        self._conditional_block = after_block
 
     def visit_Try(self, node: ast.Try | ast.TryStar) -> None:
         iterable_rebound = self._iterable_rebound
@@ -5130,7 +5134,12 @@ class B909Checker(ast.NodeVisitor):
 
         for elem in node:
             self.visit(elem)
-            if (
+            if isinstance(elem, ast.Continue) and self._inner_loops == 0:
+                # Continuing jumps to the next iteration, so mutations already seen in
+                # this block cannot be undone by a later break/return/raise in an outer block.
+                self.mutations[-1].extend(self.mutations[self._conditional_block])
+                self.mutations[self._conditional_block].clear()
+            elif (
                 isinstance(elem, ast.Return)
                 or (isinstance(elem, ast.Break) and self._inner_loops == 0)
                 or (isinstance(elem, ast.Raise) and self._in_try_body == 0)
