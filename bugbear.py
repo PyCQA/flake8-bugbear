@@ -3532,7 +3532,13 @@ class BugBearVisitor(ast.NodeVisitor):
         if (
             node.cause is None
             and exc is not None
-            and not (isinstance(exc, ast.Name) and exc.id.islower())
+            and not (
+                isinstance(exc, ast.Name)
+                and (
+                    exc.id.islower()
+                    or any(handler.name == exc.id for handler in handlers)
+                )
+            )
             and handlers
         ):
             self.add_error("B904", node, self.in_trystar)

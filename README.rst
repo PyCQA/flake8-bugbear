@@ -856,6 +856,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B904: don't report re-raising a caught exception bound to a non-lowercase
+  name, such as ``except ValueError as E: raise E``.
 * B903: also report classes whose ``__init__`` annotates the attributes it
   assigns, as in ``self.x: int = x``.
 * B041: ignore repeated pairs when a dictionary unpacking or an intervening
