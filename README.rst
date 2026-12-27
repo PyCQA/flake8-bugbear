@@ -857,6 +857,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8
+  does.
 * B902: treat classes inheriting from a metaclass defined in the same module as
   metaclasses, so their methods can take ``cls``.
 * B904: don't report re-raising a caught exception bound to a non-lowercase
