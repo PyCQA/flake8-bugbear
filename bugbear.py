@@ -1350,11 +1350,11 @@ def _body_shadow_state(
     return shadowed
 
 
-def _b915_mutable_element(node: ast.expr) -> bool:
+def _contains_mutable_literal(node: ast.expr) -> bool:
     if isinstance(node, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp)):
         return True
     if isinstance(node, ast.Tuple):
-        return any(_b915_mutable_element(element) for element in node.elts)
+        return any(_contains_mutable_literal(element) for element in node.elts)
     return _is_list_expression(node)
 
 
@@ -1662,7 +1662,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 if (
                     isinstance(sequence, (ast.List, ast.Tuple))
                     and _b915_can_repeat(count)
-                    and any(_b915_mutable_element(element) for element in sequence.elts)
+                    and any(
+                        _contains_mutable_literal(element) for element in sequence.elts
+                    )
                 ):
                     self.add_error("B915", node)
                     break
@@ -2048,13 +2050,16 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b041(self, node: ast.Dict) -> None:
         # Complain if there are duplicate key-value pairs in a dictionary literal.
-        def convert_to_value(item: ast.expr) -> Any:
+        def convert_to_value(item: ast.expr, *, typed: bool = False) -> Any:
             if isinstance(item, ast.Tuple):
-                return tuple(convert_to_value(i) for i in item.elts)
+                return tuple(convert_to_value(i, typed=typed) for i in item.elts)
             if isinstance(item, ast.Name):
                 return B041VariableKeyType(item.id)
             is_static, value = _literal_value(item)
-            return value if is_static else B041UnhandledKeyType()
+            if not is_static:
+                return B041UnhandledKeyType()
+            # 1 and True are the same key, but the type of the last value matters.
+            return (type(value), value) if typed else value
 
         last_values: dict[Any, Any] = {}
         for key_node, value_node in zip(node.keys, node.values, strict=True):
@@ -2063,7 +2068,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 last_values.clear()
                 continue
             key = convert_to_value(key_node)
-            value = convert_to_value(value_node)
+            value = convert_to_value(value_node, typed=True)
             if key in last_values and last_values[key] == value:
                 self.add_error("B041", key_node)
             last_values[key] = value
@@ -4666,21 +4671,17 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return
 
-        if (
-            _is_list_expression(value)
-            or isinstance(value, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp))
-            or (
-                isinstance(value, ast.Call)
-                and (
-                    self._call_from_module(
-                        value.func, "builtins", {"dict", "list", "set"}, unbound=True
-                    )
-                    or self._call_from_module(
-                        value.func,
-                        "collections",
-                        {"Counter", "OrderedDict", "defaultdict", "deque"},
-                        unbound=True,
-                    )
+        if _contains_mutable_literal(value) or (
+            isinstance(value, ast.Call)
+            and (
+                self._call_from_module(
+                    value.func, "builtins", {"dict", "list", "set"}, unbound=True
+                )
+                or self._call_from_module(
+                    value.func,
+                    "collections",
+                    {"Counter", "OrderedDict", "defaultdict", "deque"},
+                    unbound=True,
                 )
             )
         ):
@@ -5734,7 +5735,26 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         if isinstance(node.target, ast.Name) and node.target.id in self.imported_names:
             self.imported_names[node.target.id] = None
-        self.generic_visit(node)
+        self.visit(node.target)
+        self._visit_result(node.value)
+
+    def visit_IfExp(self, node: ast.IfExp) -> None:  # noqa: B906
+        self.visit(node.test)
+        self._visit_result(node.body)
+        self._visit_result(node.orelse)
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> None:  # noqa: B906
+        # An empty literal before the last operand of `or` is never the result,
+        # so only the last operand counts.
+        for value in node.values[:-1]:
+            self.visit(value)
+        self._visit_result(node.values[-1])
+
+    def _visit_result(self, node: ast.expr) -> None:
+        """Visit an expression whose value can become the default itself."""
+        self.arg_depth -= 1
+        self.visit(node)
+        self.arg_depth += 1
 
     def visit_Lambda(self, node: ast.Lambda) -> None:  # noqa: B906
         self.lambda_ids.add(id(node))
