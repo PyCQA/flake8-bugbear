@@ -554,6 +554,58 @@ def itertools_consumed_in_the_iteration(limits, values, handlers):
         print(list(itertools.chain([lambda: limit])))  # B023: 44, "limit"
 
 
+def iterator_read_by_an_inner_loop(paths, limits, values, digest):
+    import itertools
+    from itertools import takewhile
+
+    for path in paths:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(8192), b""):
+                digest.update(chunk)
+
+    for limit in limits:
+        for v in takewhile(lambda v: v < limit, values):
+            print(v)
+        print([v for v in takewhile(lambda v: v < limit, values)])
+        print({v for v in itertools.dropwhile(lambda v: v < limit, values)})
+
+
+def iterator_that_sees_another_value(limits, values, handlers):
+    import itertools
+    from itertools import takewhile
+
+    for limit in limits:
+        # the inner loop changes what the lambda reads
+        for v in takewhile(lambda v: v < limit, values):  # B023: 41, "limit"
+            limit = v + 1
+        print([(limit := v) for v in takewhile(lambda v: v < limit, values)])  # B023: 61, "limit"
+
+        # a generator expression runs later
+        handlers.append(v for v in takewhile(lambda v: v < limit, values))  # B023: 59, "limit"
+        handlers.append([v for v in takewhile(lambda v: v < limit, w)] for w in values)  # B023: 60, "limit"
+
+        # what the iterator returns still reads the variable
+        for v in itertools.starmap(lambda *a: (limit + b for b in a), values):  # B023: 47, "limit"
+            handlers.append(v)
+        for v in iter(lambda: lambda: limit, None):  # B023: 38, "limit"
+            handlers.append(v)
+        for _, group in itertools.groupby(values, lambda v: v // limit):  # B023: 65, "limit"
+            handlers.append(group)
+
+        # the iterator can outlive the iteration
+        handlers.append(iter(lambda: limit, None))  # B023: 37, "limit"
+        for v in (kept := takewhile(lambda v: v < limit, values)):  # B023: 50, "limit"
+            print(v)
+            handlers.append(kept)
+
+        # the loop runs when the function is called
+        def show():
+            for v in takewhile(lambda v: v < limit, values):  # B023: 45, "limit"
+                print(v)
+
+        handlers.append(show)
+
+
 def itertools_consumer_is_not_the_builtin(limits, values, list):
     import itertools
 
