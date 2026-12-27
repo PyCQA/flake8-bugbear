@@ -865,6 +865,8 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B006 and B039: detect lists built by repetition or concatenation, as in
+  ``def f(row=[0] * 3): ...``.
 * B901: don't report ``return None``, which does the same as ``return``.
 * B048: don't report calls that search for a class, as in ``tree.find(exp.Table)``.
 * B031: also check loops over ``enumerate(groupby(...))``.
