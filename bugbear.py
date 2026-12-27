@@ -3563,6 +3563,14 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.name == "__await__":
             return
 
+        # The value a `types.coroutine` generator returns is the result of awaiting
+        # it. It can't be an `async def`, which can't both yield and return a value.
+        if any(
+            self._call_from_module(decorator, "types", {"coroutine"})
+            for decorator in node.decorator_list
+        ):
+            return
+
         # If the user explicitly wrote the 3-argument version of Generator as the
         # return annotation, they probably know what they were doing.
         returns = node.returns
@@ -4680,33 +4688,35 @@ class BugBearVisitor(ast.NodeVisitor):
             shadowed=not self._bare_name_is_from("builtins", name, module_level=True),
         )
 
-    def check_for_b909(self, node: ast.For) -> None:
-        iterable = node.iter
-        # the loop variable holding a key of the iterable, if there is one
-        target: ast.expr | None = node.target
-        # `enumerate(x)` reads `x` lazily, it does not copy it
+    def _b909_unwrap(self, expr: ast.expr) -> tuple[ast.expr, bool]:
+        """Find the underlying iterable and whether enumerate changed the loop target."""
+        iterable = expr
         enumerated = False
-        if (
-            isinstance(iterable, ast.Call)
-            and iterable.args
-            and self._call_from_module(
-                iterable.func, "builtins", {"enumerate"}, unbound=True
-            )
-        ):
-            enumerated = True
+        while isinstance(iterable, ast.Call) and iterable.args:
+            func = iterable.func
+            if not (
+                isinstance(func, ast.Name)
+                and func.id in {"iter", "enumerate"}
+                and self._b909_is_builtin(func)
+            ):
+                # Keep the existing alias lookup for a single enumerate() call.
+                if iterable is expr and self._call_from_module(
+                    func, "builtins", {"enumerate"}
+                ):
+                    return iterable.args[0], True
+                break
+            if func.id == "enumerate":
+                enumerated = True
+            elif len(iterable.args) != 1 or iterable.keywords:
+                # iter(callable, sentinel) does not iterate over the callable.
+                break
             iterable = iterable.args[0]
-            target = None
-        # iter(x) preserves the loop's keys. iter(callable, sentinel) calls
-        # its first argument instead of iterating over it.
-        elif (
-            isinstance(iterable, ast.Call)
-            and isinstance(iterable.func, ast.Name)
-            and iterable.func.id == "iter"
-            and len(iterable.args) == 1
-            and not iterable.keywords
-            and self._b909_is_builtin(iterable.func)
-        ):
-            iterable = iterable.args[0]
+        return iterable, enumerated
+
+    def check_for_b909(self, node: ast.For) -> None:
+        iterable, enumerated = self._b909_unwrap(node.iter)
+        # the loop variable holding a key of the iterable, if there is one
+        target: ast.expr | None = None if enumerated else node.target
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
         if (
             isinstance(iterable, ast.Call)
