@@ -2450,9 +2450,16 @@ class BugBearVisitor(ast.NodeVisitor):
             func = decorator.func if isinstance(decorator, ast.Call) else decorator
             if is_name(func, "classmethod") or is_name(func, "staticmethod"):
                 return
-            if self._call_from_module(
+            cache = self._call_from_module(
                 func, "functools", {"cache", "lru_cache"}, unbound=True
-            ) or self._call_from_module(
+            )
+            if (
+                cache == "lru_cache"
+                and isinstance(decorator, ast.Call)
+                and _lru_cache_disabled(decorator)
+            ):
+                continue
+            if cache or self._call_from_module(
                 func, "async_lru", {"alru_cache"}, unbound=True
             ):
                 self.add_error("B019", decorator)
@@ -4811,6 +4818,19 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ) and not _has_explicit_strict(node):
             self.add_error("B911", node)
+
+
+def _lru_cache_disabled(node: ast.Call) -> bool:
+    # functools clamps negative sizes to zero, which stores no keys.
+    maxsize = (
+        node.args[0]
+        if node.args
+        else next((kw.value for kw in node.keywords if kw.arg == "maxsize"), None)
+    )
+    if maxsize is None:
+        return False
+    _, size = _literal_value(maxsize)
+    return isinstance(size, int) and size <= 0
 
 
 def _has_explicit_strict(node: ast.Call) -> bool:
