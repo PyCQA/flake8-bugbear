@@ -273,8 +273,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 .. _B016:
 
-**B016**: Cannot raise a literal, or a string literal formatted with ``%`` or
-``.format()``. Did you intend to return it or raise an Exception?
+**B016**: Cannot raise a literal, or a string literal formatted with ``%``,
+``.format()`` or ``.format_map()``. Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -859,6 +859,7 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B016: report raising a string literal formatted with ``.format_map()``.
 * B046: detect mutable elements inside tuple literals passed to
   ``dict.fromkeys()``, as in ``dict.fromkeys(keys, (0, []))``.
 * B006: report a mutable literal or comprehension that a conditional
