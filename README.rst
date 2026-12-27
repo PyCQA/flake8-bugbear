@@ -137,7 +137,9 @@ More examples: `B006 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 .. _B007:
 
 **B007**: Loop control variable not used within the loop body.  If this is
-intended, start the name with an underscore.
+intended, start the name with an underscore.  Loops that call ``locals()``,
+``vars()``, or ``eval()`` or ``exec()`` without namespaces are not reported,
+since these can read any local variable.
 
 .. code-block:: python
 
@@ -273,8 +275,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 .. _B016:
 
-**B016**: Cannot raise a literal, or a string literal formatted with ``%`` or
-``.format()``. Did you intend to return it or raise an Exception?
+**B016**: Cannot raise a literal, or a string literal formatted with ``%``,
+``.format()`` or ``.format_map()``. Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -570,8 +572,8 @@ There is no additional safety in using ``delattr`` if you know the attribute nam
 **B044**: `assert <generator_expression>` is always true. Did you forget `all()`?
 Also reported for other values that are always truthy, such as a non-empty string
 (often a message without its condition, like ``assert "x must be positive"``), a
-non-zero number, an f-string with literal text, a non-empty list, set or dict literal,
-or a lambda.
+non-zero number, an f-string with literal text, a t-string, a non-empty list, set
+or dict literal, or a lambda.
 
 .. _B045:
 
@@ -863,6 +865,19 @@ UNRELEASED
 
 * B019: skip ``functools.lru_cache`` with a literal non-positive ``maxsize``,
   such as ``@lru_cache(0)``, since it stores no keys.
+* B044: report assertions on t-strings, which always produce a truthy
+  template object, even for ``t""``.
+* B007: don't report loops that call ``locals()`` or ``vars()``, or ``eval()`` or
+  ``exec()`` without namespaces, which can read the loop variable, as in
+  ``print("{name}".format(**locals()))``.
+* B016: report raising a string literal formatted with ``.format_map()``.
+* B046: detect mutable elements inside tuple literals passed to
+  ``dict.fromkeys()``, as in ``dict.fromkeys(keys, (0, []))``.
+* B006: report a mutable literal or comprehension that a conditional
+  expression, the last operand of ``and``/``or``, or ``:=`` can return as the
+  default, such as ``def f(a=[] if flag else None)``.
+* B041: don't flag equal values of different types, such as ``1`` and ``True``,
+  even inside tuples.
 
 26.12.27
 ~~~~~~~~
