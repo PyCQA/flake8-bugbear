@@ -154,6 +154,14 @@ class Context(NamedTuple):
     stack: list[ast.AST]
 
 
+def _has_generator(function: ast.Lambda) -> bool:
+    """Can calling ``function`` return a generator that runs its body later?"""
+    return any(
+        isinstance(child, (ast.Yield, ast.YieldFrom, ast.GeneratorExp))
+        for child in ast.walk(function.body)
+    )
+
+
 def _defines_a_generator(function_node: ast.FunctionDef) -> bool:
     """Does this function's own body contain a yield? (nested ones do not count)"""
     stack: list[ast.AST] = []
@@ -2580,7 +2588,9 @@ class BugBearVisitor(ast.NodeVisitor):
         # uses, and then if there are any we check for assignment of those names
         # inside the loop body.
         immediately_called = self._immediately_called_functions(loop_node)
-        safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = []
+        safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = [
+            *self._functions_called_by_inner_loops(loop_node)
+        ]
         # names bound by the functions a nested function is defined in
         enclosing_names: dict[ast.AST, set[str]] = defaultdict(set)
         suspicious_variables = []
@@ -2597,10 +2607,7 @@ class BugBearVisitor(ast.NodeVisitor):
                             safe_functions.append(arg)
 
                 # an immediately-invoked lambda runs before the iteration ends
-                if isinstance(node.func, ast.Lambda) and not any(
-                    isinstance(child, (ast.Yield, ast.YieldFrom, ast.GeneratorExp))
-                    for child in ast.walk(node.func.body)
-                ):
+                if isinstance(node.func, ast.Lambda) and not _has_generator(node.func):
                     safe_functions.append(node.func)
 
                 # re.sub() and re.subn() call the replacement before they return
@@ -2736,6 +2743,50 @@ class BugBearVisitor(ast.NodeVisitor):
         for err in sorted(suspicious_variables, key=lambda n: n.id):
             if err.id in reassigned_in_loop:
                 self.add_error("B023", err, err.id)
+
+    def _functions_called_by_inner_loops(
+        self, loop_node: ast.AST
+    ) -> Iterator[ast.Lambda]:
+        """Lambdas that only the iterator of a loop inside `loop_node` calls.
+
+        In ``for chunk in iter(lambda: f.read(size), b"")`` the iterator is gone
+        when the loop ends, so the lambda doesn't outlive the iteration of
+        `loop_node` it was created in. If the inner loop itself rebinds a name
+        that the lambda uses, the check of the inner loop reports it.
+        """
+        pending = list(ast.iter_child_nodes(loop_node))
+        while pending:
+            node = pending.pop()
+            # the loops in these run when they are called or read
+            if isinstance(node, (*FUNCTION_NODES, ast.GeneratorExp)):
+                continue
+            if isinstance(node, ast.For):
+                yield from self._functions_called_by_iterator(node.iter)
+            # the check of a comprehension only looks at its targets
+            elif isinstance(node, EAGER_COMPREHENSION_NODES) and not any(
+                isinstance(child, ast.NamedExpr) for child in ast.walk(node)
+            ):
+                yield from self._functions_called_by_iterator(node.generators[0].iter)
+            pending.extend(ast.iter_child_nodes(node))
+
+    def _functions_called_by_iterator(self, node: ast.expr) -> Iterator[ast.Lambda]:
+        """Lambdas that are called while `node` is read, but not later.
+
+        The groups of ``groupby()`` still call the key function when they are
+        read, and a generator that a lambda returns still uses its variables.
+        """
+        if not isinstance(node, ast.Call):
+            return
+        arguments: list[ast.expr] = []
+        if self._call_from_module(node.func, "builtins", {"iter"}, unbound=True):
+            arguments = node.args[:1]
+        elif self._call_from_module(
+            node.func, "itertools", B023_ITERTOOLS_FUNCTIONS - {"groupby"}
+        ):
+            arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+        for argument in arguments:
+            if isinstance(argument, ast.Lambda) and not _has_generator(argument):
+                yield argument
 
     def _immediately_called_functions(
         self,
