@@ -869,6 +869,7 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B023: recognize ``functools.reduce()`` imported under another name.
 * B024, B027: recognize abstract methods and properties defined in an ``if`` or ``try``.
 * B006 and B039: detect lists built by repetition or concatenation, as in
   ``def f(row=[0] * 3): ...``.
