@@ -859,6 +859,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B906: don't report a method that passes a visit function to another function,
+  as in ``map(self.visit, node.args)``.
 * B041: recognize complex literals like ``1 + 2j`` in dictionary keys and values,
   including when a key like ``1 + 0j`` overwrites ``1``.
 * B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8

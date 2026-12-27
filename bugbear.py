@@ -4151,6 +4151,11 @@ class BugBearVisitor(ast.NodeVisitor):
             if isinstance(n, ast.Call) and (
                 (isinstance(n.func, ast.Attribute) and "visit" in n.func.attr)
                 or (isinstance(n.func, ast.Name) and "visit" in n.func.id)
+                # passed on to be called there: `map(self.visit, node.args)`
+                or any(
+                    _is_visit_function(arg)
+                    for arg in (*n.args, *(kw.value for kw in n.keywords))
+                )
             ):
                 break
         else:
@@ -5320,6 +5325,20 @@ def _is_named_like_class(node: ast.expr) -> bool:
     else:
         return False
     return name.lstrip("_")[:1].isupper() and not name.isupper()
+
+
+def _is_visit_function(node: ast.expr) -> bool:
+    """Whether this names a visit function, as in `self.visit` or `_visit_node`.
+
+    `visit` must be a word of its own, as `self.visited` is likely a collection.
+    """
+    if isinstance(node, ast.Attribute):
+        name = node.attr
+    elif isinstance(node, ast.Name):
+        name = node.id
+    else:
+        return False
+    return "visit" in name.split("_")
 
 
 def _fits_str_find(node: ast.Call) -> bool:
