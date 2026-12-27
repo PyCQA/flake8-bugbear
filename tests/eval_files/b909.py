@@ -141,9 +141,8 @@ for _ in foo:
         ...
     break
 
-# should error (?)
 for _ in foo:
-    foo.remove(1) # B909: 4
+    foo.remove(1)
     if bar:
         bar.remove(1)
         break
@@ -895,3 +894,12 @@ for x in items:
     else:
         pass
     break
+
+
+def f(items):
+    for x in items:
+        if a:
+            items.remove(x)  # B909: 12
+            if b:
+                continue
+        break

@@ -859,6 +859,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: track live mutations per control-flow path so ``continue`` preserves
+  mutations from enclosing blocks while unconditional exits after ``if``/``else``
+  still clear them.
+
 26.12.27
 ~~~~~~~~
 

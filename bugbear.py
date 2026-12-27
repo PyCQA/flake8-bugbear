@@ -92,22 +92,24 @@ FUNCTIONS_WITHOUT_SIDE_EFFECTS = (
 )
 B019_ENUM_BASES = {"Enum", "IntEnum", "StrEnum", "ReprEnum", "Flag", "IntFlag"}
 B042_EXCEPTION_SUFFIXES = ("Exception", "Error", "Warning", "ExceptionGroup")
-B042_NON_EXCEPTION_BASES = frozenset({
-    "object",
-    "ABC",
-    "AbstractContextManager",
-    "AbstractAsyncContextManager",
-    "ContextManager",
-    "AsyncContextManager",
-    "Protocol",
-    "TypedDict",
-    "NamedTuple",
-    "Enum",
-    "IntEnum",
-    "StrEnum",
-    "Flag",
-    "IntFlag",
-})
+B042_NON_EXCEPTION_BASES = frozenset(
+    {
+        "object",
+        "ABC",
+        "AbstractContextManager",
+        "AbstractAsyncContextManager",
+        "ContextManager",
+        "AsyncContextManager",
+        "Protocol",
+        "TypedDict",
+        "NamedTuple",
+        "Enum",
+        "IntEnum",
+        "StrEnum",
+        "Flag",
+        "IntFlag",
+    }
+)
 BUILTIN_EXCEPTION_NAMES = frozenset(
     name
     for name in dir(builtins)
@@ -4130,7 +4132,8 @@ class BugBearVisitor(ast.NodeVisitor):
             or not getattr(class_type, "_fields", None)
             # or can't contain any ast subnodes that could be visited
             # See https://docs.python.org/3/library/ast.html#abstract-grammar
-            or class_type.__name__ in (
+            or class_type.__name__
+            in (
                 "alias",
                 "Constant",
                 "Global",
@@ -4296,15 +4299,17 @@ class BugBearVisitor(ast.NodeVisitor):
                     format_specifier = re.sub(r"\.\d*", "", format_specifier)
 
                     # skip if any invalid characters in format spec
-                    invalid_characters = "".join((
-                        "=",  # align character only valid for numerics
-                        "+- ",  # sign
-                        "0123456789",  # width digits
-                        "z",  # coerce negative zero floating point to positive
-                        "#",  # alternate form
-                        "_,",  # thousands grouping
-                        "bcdeEfFgGnoxX%",  # various number specifiers
-                    ))
+                    invalid_characters = "".join(
+                        (
+                            "=",  # align character only valid for numerics
+                            "+- ",  # sign
+                            "0123456789",  # width digits
+                            "z",  # coerce negative zero floating point to positive
+                            "#",  # alternate form
+                            "_,",  # thousands grouping
+                            "bcdeEfFgGnoxX%",  # various number specifiers
+                        )
+                    )
                     if set(format_specifier).intersection(invalid_characters):
                         current_mark = variable = None
                         continue
@@ -4778,9 +4783,7 @@ class BugBearVisitor(ast.NodeVisitor):
             check_subscript_assignments=check_subscript_assignments,
         )
         checker.visit(node.body)
-        for mutation in itertools.chain.from_iterable(
-            m for m in checker.mutations.values()
-        ):
+        for mutation in checker.mutations | checker._live:
             self.add_error("B909", mutation)
 
     def check_for_b910(self, node: ast.Call) -> None:
@@ -4885,12 +4888,15 @@ class B909Checker(ast.NodeVisitor):
         # Assigning to an existing key doesn't change the dictionary's size.
         self.key = key
         self.check_subscript_assignments = check_subscript_assignments
-        self.mutations: dict[
-            int,
-            list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call],
-        ] = defaultdict(list)
-        self._conditional_block = 0
-        self._next_block_id = 0
+        # mutations that reach the next iteration, in source order
+        self.mutations: dict[ast.stmt | ast.Call, None] = {}
+        # mutations on a path that reaches the current statement
+        self._live: dict[ast.stmt | ast.Call, None] = {}
+        # mutations on a path that left the current inner loop with `break`,
+        # or None if it has none
+        self._loop_breaks: dict[ast.stmt | ast.Call, None] | None = None
+        # the same for `continue`, which can still run the loop's else clause
+        self._loop_continues: dict[ast.stmt | ast.Call, None] = {}
         # depth of active try bodies with except/except* handlers
         self._in_try_body = 0
         # depth of loops inside the checked one, which a `break` can belong to
@@ -4898,15 +4904,11 @@ class B909Checker(ast.NodeVisitor):
         # whether the name now refers to another object than the loop's iterable
         self._iterable_rebound = False
 
-    def _new_block(self) -> int:
-        self._next_block_id += 1
-        return self._next_block_id
-
     def _add_mutation(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call
     ) -> None:
         if not self._iterable_rebound:
-            self.mutations[self._conditional_block].append(node)
+            self._live[node] = None
 
     def _rebinds_iterable(self, targets: list[ast.expr], value: ast.expr) -> bool:
         if not any(_to_name_str(target) == self.name for target in targets):
@@ -5032,11 +5034,20 @@ class B909Checker(ast.NodeVisitor):
         else:
             self.visit(node.target)
             self.visit(node.iter)
+        outer = self._loop_breaks, self._loop_continues
+        self._loop_breaks, self._loop_continues = None, {}
         self._inner_loops += 1
         self._visit_optional_block(node.body)
         self._inner_loops -= 1
+        breaks = self._loop_breaks
+        self._live |= self._loop_continues
+        if breaks is not None:
+            # an earlier iteration may have run before the one that breaks
+            breaks |= self._live
+        self._loop_breaks, self._loop_continues = outer
         # a `break` in the else clause belongs to the outer loop
-        self._visit_optional_block(node.orelse)
+        self._visit_branch(node.orelse)
+        self._live |= breaks or {}
 
     visit_AsyncFor = visit_For
     visit_While = visit_For
@@ -5061,69 +5072,57 @@ class B909Checker(ast.NodeVisitor):
 
     def visit_Match(self, node: ast.Match) -> None:
         self.visit(node.subject)
+        before = self._live
+        after = dict(before)
         for case in node.cases:
+            self._live = dict(before)
             if case.guard is not None:
                 self.visit(case.guard)
-            self._visit_optional_block(case.body)
+            self._visit_branch(case.body)
+            after |= self._live
+        self._live = after
+
+    def _visit_branch(self, body: list[ast.stmt]) -> None:
+        """Visit a block whose rebinding of the iterable ends with it."""
+        iterable_rebound = self._iterable_rebound
+        self.visit(body)
+        self._iterable_rebound = iterable_rebound
 
     def _visit_optional_block(self, body: list[ast.stmt]) -> None:
-        """Visit a block that may not run, so leaving it only clears its mutations."""
-        iterable_rebound = self._iterable_rebound
-        outer_block = self._conditional_block
-        self._conditional_block = first_block = self._new_block()
-        self.visit(body)
-        # Execution continues after the loop from any branch that didn't exit.
-        for block in [b for b in self.mutations if b >= first_block]:
-            self.mutations[outer_block].extend(self.mutations.pop(block))
-        self._conditional_block = outer_block
-        self._iterable_rebound = iterable_rebound
+        """Visit a block that may not run."""
+        before = dict(self._live)
+        self._visit_branch(body)
+        self._live = before | self._live
 
     def visit_If(self, node: ast.If) -> None:
-        iterable_rebound = self._iterable_rebound
         self.visit(node.test)
-        self._conditional_block = first_block = self._new_block()
-        self.visit(node.body)
-        self._iterable_rebound = iterable_rebound
-        self._conditional_block = self._new_block()
-        self.visit(node.orelse)
-        self._iterable_rebound = iterable_rebound
-        after_block = self._new_block()
-        # Execution continues after the if from any branch that didn't exit.
-        for block in [b for b in self.mutations if b >= first_block and b != after_block]:
-            self.mutations[after_block].extend(self.mutations.pop(block))
-        self._conditional_block = after_block
+        before = dict(self._live)
+        self._visit_branch(node.body)
+        after_body, self._live = self._live, before
+        self._visit_branch(node.orelse)
+        self._live = after_body | self._live
 
     def visit_Try(self, node: ast.Try | ast.TryStar) -> None:
-        iterable_rebound = self._iterable_rebound
+        before = dict(self._live)
         if node.handlers:
             self._in_try_body += 1
         try:
-            self.visit(node.body)
+            self._visit_branch(node.body)
         finally:
             if node.handlers:
                 self._in_try_body -= 1
-        post_body_block = self._conditional_block
-        self._iterable_rebound = iterable_rebound
-        branch_blocks = []
+        # the body can raise before or after any of its mutations
+        raised = before | self._live
+        self._visit_branch(node.orelse)
+        after = self._live
         for handler in node.handlers:
-            self._conditional_block = self._new_block()
+            self._live = dict(raised)
             if handler.type is not None:
                 self.visit(handler.type)
-            self.visit(handler.body)
-            branch_blocks.append(self._conditional_block)
-            self._iterable_rebound = iterable_rebound
-        if node.orelse:
-            self._conditional_block = self._new_block()
-            self.visit(node.orelse)
-            branch_blocks.append(self._conditional_block)
-            self._iterable_rebound = iterable_rebound
-        self._conditional_block = post_body_block
-        # Execution continues after the try from any branch that didn't exit.
-        for block in branch_blocks:
-            self.mutations[post_body_block].extend(self.mutations.pop(block, []))
-        if node.finalbody:
-            self.visit(node.finalbody)
-            self._iterable_rebound = iterable_rebound
+            self._visit_branch(handler.body)
+            after = after | self._live
+        self._live = after
+        self._visit_branch(node.finalbody)
 
     visit_TryStar = visit_Try
 
@@ -5135,16 +5134,18 @@ class B909Checker(ast.NodeVisitor):
         for elem in node:
             self.visit(elem)
             if isinstance(elem, ast.Continue) and self._inner_loops == 0:
-                # Continuing jumps to the next iteration, so mutations already seen in
-                # this block cannot be undone by a later break/return/raise in an outer block.
-                self.mutations[-1].extend(self.mutations[self._conditional_block])
-                self.mutations[self._conditional_block].clear()
-            elif (
-                isinstance(elem, ast.Return)
-                or (isinstance(elem, ast.Break) and self._inner_loops == 0)
-                or (isinstance(elem, ast.Raise) and self._in_try_body == 0)
+                self.mutations |= self._live
+                self._live = {}
+            elif isinstance(elem, (ast.Break, ast.Continue)) and self._inner_loops:
+                if isinstance(elem, ast.Break):
+                    self._loop_breaks = (self._loop_breaks or {}) | self._live
+                else:
+                    self._loop_continues |= self._live
+                self._live = {}
+            elif isinstance(elem, (ast.Return, ast.Break)) or (
+                isinstance(elem, ast.Raise) and self._in_try_body == 0
             ):
-                self.mutations[self._conditional_block].clear()
+                self._live = {}
         return node
 
 
