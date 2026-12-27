@@ -2195,9 +2195,26 @@ class BugBearVisitor(ast.NodeVisitor):
         # Names bound in a class body are not visible to the functions nested in it.
         if unused_names and not isinstance(scope, ast.ClassDef):
             unused_names -= self._closure_reads(scope)
+        if unused_names and self._reads_scope_by_name(node.body + node.orelse):
+            return
         for name in sorted(unused_names):
             n = targets.names[name][0]
             self.add_error("B007", n, name)
+
+    def _reads_scope_by_name(self, body: list[ast.stmt]) -> bool:
+        """Whether `body` has a call that can read any variable of its scope:
+        ``locals()``, ``vars()``, or ``eval()`` and ``exec()`` without namespaces."""
+        for stmt in body:
+            for node in children_in_scope(stmt):
+                if not isinstance(node, ast.Call):
+                    continue
+                args = len(node.args) + len(node.keywords)
+                names = {0: {"locals", "vars"}, 1: {"eval", "exec"}}.get(args)
+                if names and self._call_from_module(
+                    node.func, "builtins", names, unbound=True
+                ):
+                    return True
+        return False
 
     def _closure_reads(self, scope: Any) -> set[str]:
         """Names read by functions nested in `scope`, as resolved by CPython:

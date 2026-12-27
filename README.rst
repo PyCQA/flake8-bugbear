@@ -137,7 +137,9 @@ More examples: `B006 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 .. _B007:
 
 **B007**: Loop control variable not used within the loop body.  If this is
-intended, start the name with an underscore.
+intended, start the name with an underscore.  Loops that call ``locals()``,
+``vars()``, or ``eval()`` or ``exec()`` without namespaces are not reported,
+since these can read any local variable.
 
 .. code-block:: python
 
@@ -859,6 +861,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B007: don't report loops that call ``locals()`` or ``vars()``, or ``eval()`` or
+  ``exec()`` without namespaces, which can read the loop variable, as in
+  ``print("{name}".format(**locals()))``.
 * B016: report raising a string literal formatted with ``.format_map()``.
 * B046: detect mutable elements inside tuple literals passed to
   ``dict.fromkeys()``, as in ``dict.fromkeys(keys, (0, []))``.
