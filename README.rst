@@ -115,7 +115,8 @@ expressions to remove string fragments.
 **B006**: Do not use mutable data structures for argument defaults.  They
 are created during function definition time. All calls to the function
 reuse this one instance of that data structure, persisting changes
-between them.
+between them.  The same is true for the default of a ``typing.NamedTuple``
+field: all instances created without a value for the field share it.
 
 .. code-block:: python
 
@@ -551,7 +552,7 @@ More examples: `B040 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B042**: Exception classes with a custom `__init__` should pass all args to `super().__init__()` to work correctly with `copy.copy` and `pickle`.
 Both `BaseException.__reduce__` and `BaseException.__str__` rely on the `args` attribute being set correctly, which is set in `BaseException.__new__` and `BaseException.__init__`.
 If you define `__init__` yourself without passing all arguments to `super().__init__` it is very easy to break pickling, especially if they pass keyword arguments which both
-`BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters.
+`BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters, unless the class defines ``__reduce__`` or ``__reduce_ex__`` to pass them on.
 You can also assign all arguments to ``self.args`` after the call, as in ``self.args = (foo, bar)``.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
@@ -602,8 +603,8 @@ This also applies when the result is only used through ``not``/``and``/``or`` or
 assignment in a condition (e.g. ``if (i := s.find(x)):``).
 This is a name-based check, so it can fire on unrelated objects that also define a ``find`` method
 (such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
-``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")`` or
-``soup.find("div", {"class": "price"})``.
+``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")``,
+``soup.find("div", {"class": "price"})`` or, with a class, ``tree.find(exp.Table)``.
 
 .. _B049:
 
@@ -865,6 +866,18 @@ UNRELEASED
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
 * B901: don't report ``return None``, which does the same as ``return``.
+* B048: don't report calls that search for a class, as in ``tree.find(exp.Table)``.
+* B031: also check loops over ``enumerate(groupby(...))``.
+* B903: don't flag classes whose ``__init__`` takes ``*args`` or ``**kwargs``,
+  since a namedtuple can't.
+* B023: don't flag a name that the function binds itself with an import, an
+  ``except ... as`` clause, or a nested function or class.
+* B006: also check the defaults of ``typing.NamedTuple`` fields, as in
+  ``tags: list[str] = []``. All instances created without a value for the
+  field share its default. (#253)
+* B042: don't report keyword-only parameters or ``**kwargs`` on an exception
+  class that defines ``__reduce__`` or ``__reduce_ex__`` and passes a message
+  to ``super().__init__()``.
 
 26.12.25
 ~~~~~~~~
