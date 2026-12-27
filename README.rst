@@ -568,8 +568,8 @@ There is no additional safety in using ``delattr`` if you know the attribute nam
 **B044**: `assert <generator_expression>` is always true. Did you forget `all()`?
 Also reported for other values that are always truthy, such as a non-empty string
 (often a message without its condition, like ``assert "x must be positive"``), a
-non-zero number, an f-string with literal text, a non-empty list, set or dict literal,
-or a lambda.
+non-zero number, an f-string with literal text, a t-string, a non-empty list, set
+or dict literal, or a lambda.
 
 .. _B045:
 
@@ -858,6 +858,9 @@ Change Log
 
 UNRELEASED
 ~~~~~~~~~~
+
+* B044: report assertions on t-strings, which always produce a truthy
+  template object, even for ``t""``.
 
 26.12.27
 ~~~~~~~~

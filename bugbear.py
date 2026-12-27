@@ -4601,6 +4601,9 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B044", node, "lambda", "to call it")
         elif kind := _truthy_constant_kind(test):
             self.add_error("B044", node, kind, "the condition")
+        elif sys.version_info >= (3, 14) and isinstance(test, ast.TemplateStr):
+            # Even t"" creates a truthy Template object.
+            self.add_error("B044", node, "t-string", "the condition")
         elif isinstance(test, ast.JoinedStr):
             if any(
                 isinstance(part, ast.Constant) and part.value for part in test.values
