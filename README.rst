@@ -632,7 +632,9 @@ in a generator as a return value in conjunction with ``yield from``.
 Users coming from Python 2 may expect the old behavior which might lead
 to bugs.  Use native ``async def`` coroutines or mark intentional
 ``return x`` usage with ``# noqa`` on the same line. ``return None`` is
-allowed, since it does the same as a ``return`` without a value.
+allowed, since it does the same as a ``return`` without a value. Functions
+decorated with ``@types.coroutine`` are allowed too, since the value they return
+is the result of awaiting them.
 
 .. _B902:
 
@@ -859,6 +861,8 @@ UNRELEASED
 
 * B906: don't report a method that passes a visit function to another function,
   as in ``map(self.visit, node.args)``.
+* B041: recognize complex literals like ``1 + 2j`` in dictionary keys and values,
+  including when a key like ``1 + 0j`` overwrites ``1``.
 * B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8
   does.
 * B902: treat classes inheriting from a metaclass defined in the same module as
@@ -871,7 +875,8 @@ UNRELEASED
   value can make the later assignment necessary.
 * B035: report complex literals used as static dict comprehension keys,
   such as ``{1 + 2j: item for item in items}``.
-* B909: check loops over ``iter(x)`` for mutations of ``x``.
+* B909: check loops over ``iter(x)`` for mutations of ``x``, including when
+  nested with ``enumerate()``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
@@ -886,6 +891,8 @@ UNRELEASED
 * B006 and B039: detect lists built by repetition or concatenation, as in
   ``def f(row=[0] * 3): ...``.
 * B901: don't report ``return None``, which does the same as ``return``.
+* B901: don't report functions decorated with ``@types.coroutine``, whose return
+  value is the result of awaiting them.
 * B048: don't report calls that search for a class, as in ``tree.find(exp.Table)``.
 * B031: also check loops over ``enumerate(groupby(...))``.
 * B903: don't flag classes whose ``__init__`` takes ``*args`` or ``**kwargs``,

@@ -67,3 +67,19 @@ test = {
     "theme": "dark",
     "mode": "json",  # B041: 4
 }
+
+# A real part and an imaginary part form a BinOp, on either side of the colon.
+test = {
+    -1 + 2j: "same",
+    -1.0 + 2j: "same",  # B041: 4
+}
+test = {
+    "origin": (a, 1 - 2j),
+    "origin": (a, 1.0 - 2j),  # B041: 4
+}
+test = {1 + 2j: 1, 1 - 2j: 1}
+test = {a + 2j: 1, a + 2j: 1}
+test = {"origin": 1 + 2j, "origin": 1 - 2j}
+
+# A complex key with no imaginary part can overwrite the corresponding real key.
+test = {1: "first", 1 + 0j: "other", 1: "first"}
