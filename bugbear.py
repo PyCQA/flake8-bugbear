@@ -539,6 +539,42 @@ def _to_name_str(node: ast.expr | None) -> str | None:
         return None
 
 
+def _literal_value(key: ast.expr) -> tuple[bool, Any]:
+    """Return whether a set element or dict key is a known literal, and its value."""
+    if isinstance(key, ast.Constant):
+        return True, key.value
+    if (
+        isinstance(key, ast.UnaryOp)
+        and isinstance(key.op, (ast.UAdd, ast.USub))
+        and isinstance(key.operand, ast.Constant)
+        and isinstance(key.operand.value, (int, float, complex))
+    ):
+        # A leading sign is a separate AST node, even for a literal.
+        value = key.operand.value
+        return True, -value if isinstance(key.op, ast.USub) else +value
+    if (
+        isinstance(key, ast.BinOp)
+        and isinstance(key.op, (ast.Add, ast.Sub))
+        and isinstance(key.right, ast.Constant)
+        and isinstance(key.right.value, complex)
+    ):
+        # literal_eval only accepts a signed real part before +/- Nj.
+        try:
+            return True, ast.literal_eval(key)
+        except (ValueError, OverflowError):
+            return False, None
+    if isinstance(key, ast.Tuple):
+        # A tuple of constants is as static as a bare constant.
+        values = []
+        for elt in key.elts:
+            is_static, value = _literal_value(elt)
+            if not is_static:
+                return False, None
+            values.append(value)
+        return True, tuple(values)
+    return False, None
+
+
 def _is_string(node: ast.expr) -> bool:
     return isinstance(node, ast.JoinedStr) or (
         isinstance(node, ast.Constant) and isinstance(node.value, str)
@@ -3414,30 +3450,7 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.value is None:
             return
 
-        def static_value(key: ast.expr) -> tuple[bool, Any]:
-            if isinstance(key, ast.Constant):
-                return True, key.value
-            if (
-                isinstance(key, ast.UnaryOp)
-                and isinstance(key.op, (ast.UAdd, ast.USub))
-                and isinstance(key.operand, ast.Constant)
-                and isinstance(key.operand.value, (int, float, complex))
-            ):
-                # A leading sign is a separate AST node, even for a literal.
-                value = key.operand.value
-                return True, -value if isinstance(key.op, ast.USub) else +value
-            if isinstance(key, ast.Tuple):
-                # A tuple of constants is as static as a bare constant.
-                values = []
-                for elt in key.elts:
-                    is_static, value = static_value(elt)
-                    if not is_static:
-                        return False, None
-                    values.append(value)
-                return True, tuple(values)
-            return False, None
-
-        is_static, value = static_value(node.key)
+        is_static, value = _literal_value(node.key)
         if is_static:
             self.add_error("B035", node.key, value)
         elif isinstance(node.key, ast.Name):
@@ -3532,7 +3545,13 @@ class BugBearVisitor(ast.NodeVisitor):
         if (
             node.cause is None
             and exc is not None
-            and not (isinstance(exc, ast.Name) and exc.id.islower())
+            and not (
+                isinstance(exc, ast.Name)
+                and (
+                    exc.id.islower()
+                    or any(handler.name == exc.id for handler in handlers)
+                )
+            )
             and handlers
         ):
             self.add_error("B904", node, self.in_trystar)
@@ -3616,6 +3635,31 @@ class BugBearVisitor(ast.NodeVisitor):
             return cls.find_decorator_name(d.func)
         return None
 
+    def _b902_is_metaclass(
+        self, node: ast.ClassDef, seen: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether ``node`` inherits from a known metaclass.
+
+        A base defined in this module is resolved through its own bases.
+        """
+        for base in node.bases:
+            if isinstance(base, ast.Attribute):
+                if base.attr in B902_METACLASS_BASES:
+                    return True
+            elif isinstance(base, ast.Name):
+                if base.id in B902_METACLASS_BASES:
+                    return True
+                if base.id in seen:
+                    continue
+                local = self._module_class_defs().get(base.id)
+                if (
+                    local is not None
+                    and not self._is_locally_shadowed("builtins", base.id, base.id)
+                    and self._b902_is_metaclass(local, seen | {base.id})
+                ):
+                    return True
+        return False
+
     def check_for_b902(  # noqa: C901 (too complex)
         self, node: ast.FunctionDef | ast.AsyncFunctionDef
     ) -> None:
@@ -3648,15 +3692,7 @@ class BugBearVisitor(ast.NodeVisitor):
             # `enum` calls this as a static method, with or without the decorator.
             return
 
-        bases = {
-            b.id if isinstance(b, ast.Name) else b.attr
-            for b in cls.bases
-            if isinstance(b, (ast.Name, ast.Attribute))
-        }
-        if any(
-            basetype in bases
-            for basetype in ("type", "ABCMeta", "EnumMeta", "EnumType")
-        ):
+        if self._b902_is_metaclass(cls):
             if is_classmethod(decorators):
                 expected_first_args = B902_METACLS
                 kind = "metaclass class"
@@ -3674,8 +3710,8 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.name == "__init_subclass__":
             expected_first_args = expected_first_args + ["subcls", "submetacls"]
         elif node.name == "__new__" and kind == "class":
-            # Metaclasses inherited through an indirect base aren't listed in
-            # `bases`, yet their `__new__` often names the class `metacls`.
+            # A metaclass whose base is imported from another module isn't
+            # recognized, yet its `__new__` often names the class `metacls`.
             expected_first_args = expected_first_args + ["metacls"]
 
         allowed_first_args = set(expected_first_args) | {
@@ -4302,40 +4338,10 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B032", node)
 
     def check_for_b033(self, node: ast.Set) -> None:
-        unknown = object()
-
-        def literal_value(elt: ast.expr) -> Any:
-            if isinstance(elt, ast.Constant):
-                return elt.value
-            if (
-                isinstance(elt, ast.UnaryOp)
-                and isinstance(elt.op, (ast.UAdd, ast.USub))
-                and isinstance(elt.operand, ast.Constant)
-                and isinstance(elt.operand.value, (int, float, complex))
-            ):
-                value = elt.operand.value
-                return -value if isinstance(elt.op, ast.USub) else +value
-            if (
-                isinstance(elt, ast.BinOp)
-                and isinstance(elt.op, (ast.Add, ast.Sub))
-                and isinstance(elt.right, ast.Constant)
-                and isinstance(elt.right.value, complex)
-            ):
-                # literal_eval only accepts a signed real part before +/- Nj.
-                try:
-                    return ast.literal_eval(elt)
-                except (ValueError, OverflowError):
-                    return unknown
-            if isinstance(elt, ast.Tuple):
-                items = tuple(literal_value(item) for item in elt.elts)
-                if unknown not in items:
-                    return items
-            return unknown
-
         seen = set()
         for elt in node.elts:
-            value = literal_value(elt)
-            if value is unknown:
+            is_static, value = _literal_value(elt)
+            if not is_static:
                 continue
             if value in seen:
                 # quote a signed number as written: `-1j`, not `(-0-1j)`
@@ -4700,6 +4706,17 @@ class BugBearVisitor(ast.NodeVisitor):
             enumerated = True
             iterable = iterable.args[0]
             target = None
+        # iter(x) preserves the loop's keys. iter(callable, sentinel) calls
+        # its first argument instead of iterating over it.
+        elif (
+            isinstance(iterable, ast.Call)
+            and isinstance(iterable.func, ast.Name)
+            and iterable.func.id == "iter"
+            and len(iterable.args) == 1
+            and not iterable.keywords
+            and self._b909_is_builtin(iterable.func)
+        ):
+            iterable = iterable.args[0]
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
         if (
             isinstance(iterable, ast.Call)
@@ -5866,6 +5883,7 @@ B048_OTHER_ARGUMENTS = (
 B049_DESCRIPTORS = {"property", "classmethod", "staticmethod"}
 B049_PROPERTY_ACCESSORS = {"setter", "getter", "deleter"}
 B902_IMPLICIT_CLASSMETHODS = {"__new__", "__init_subclass__", "__class_getitem__"}
+B902_METACLASS_BASES = {"type", "ABCMeta", "EnumMeta", "EnumType"}
 B902_SELF = ["self"]  # it's a list because the first is preferred
 B902_CLS = ["cls", "klass"]  # ditto.
 B902_METACLS = ["metacls", "metaclass", "typ", "mcs", "mcls"]  # ditto.

@@ -640,11 +640,12 @@ allowed, since it does the same as a ``return`` without a value.
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
-either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
-use ``metacls``, ``mcs`` or ``mcls``. An underscore-prefixed version of an
-accepted name (such as ``_self`` or ``_cls``) is also accepted, ``subcls`` and
-``submetacls`` are accepted for ``__init_subclass__``, and ``metacls`` is
-accepted for ``__new__`` even when ``type`` isn't an explicit base.
+either bare or dotted such as ``abc.ABCMeta``, or from another metaclass defined
+in the same module). Class methods of metaclasses can use ``metacls``, ``mcs`` or
+``mcls``. An underscore-prefixed version of an accepted name (such as ``_self``
+or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
+``__init_subclass__``, and ``metacls`` is accepted for ``__new__`` even when
+``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
 
@@ -691,7 +692,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` and ``iter(x)`` are checked against ``x``.
 
 .. _B910:
 
@@ -858,10 +859,17 @@ UNRELEASED
 
 * B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8
   does.
+* B902: treat classes inheriting from a metaclass defined in the same module as
+  metaclasses, so their methods can take ``cls``.
+* B904: don't report re-raising a caught exception bound to a non-lowercase
+  name, such as ``except ValueError as E: raise E``.
 * B903: also report classes whose ``__init__`` annotates the attributes it
   assigns, as in ``self.x: int = x``.
 * B041: ignore repeated pairs when a dictionary unpacking or an intervening
   value can make the later assignment necessary.
+* B035: report complex literals used as static dict comprehension keys,
+  such as ``{1 + 2j: item for item in items}``.
+* B909: check loops over ``iter(x)`` for mutations of ``x``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
