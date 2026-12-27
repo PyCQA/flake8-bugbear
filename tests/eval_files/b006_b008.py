@@ -226,3 +226,29 @@ lambda_mutable_body = lambda: []
 callbacks = []
 for i in range(3):
     callbacks.append(lambda v=str(i): v)
+
+
+# The literal can be the default itself.
+def mutable_if_body(a=[] if flag else None):  # B006: 22
+    pass
+
+
+def mutable_if_orelse(a=None if flag else {}):  # B006: 42
+    pass
+
+
+def mutable_last_operand(a=config or []):  # B006: 37
+    pass
+
+
+def mutable_walrus(a=(shared := [])):  # B006: 32
+    pass
+
+
+# These can't return the literal.
+def literal_in_condition(a=1 if [x for x in y] else 2):
+    pass
+
+
+def empty_literal_first_operand(a=[] or None):
+    pass
