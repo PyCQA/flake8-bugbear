@@ -863,6 +863,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: track live mutations per control-flow path so ``continue`` preserves
+  mutations from enclosing blocks while unconditional exits after ``if``/``else``
+  still clear them.
 * B018: a parameter or method in another scope no longer hides a discarded
   call to a lazy builtin like ``map(print, items)``. A local parameter still
   takes precedence over an explicit import of the builtin.
