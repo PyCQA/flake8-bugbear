@@ -863,6 +863,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: report a lazy iterator that uses the loop variable when it is returned by
+  a lambda that is called right away, as in
+  ``list(starmap(lambda *a: map(lambda b: b + limit, a), values))``.
 * B023: don't flag a lambda that only the iterator of an inner loop calls, as in
   ``for chunk in iter(lambda: f.read(8192), b"")`` or a loop over
   ``itertools.takewhile(lambda v: v < limit, values)``.
