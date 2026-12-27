@@ -859,6 +859,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B046: detect mutable elements inside tuple literals passed to
+  ``dict.fromkeys()``, as in ``dict.fromkeys(keys, (0, []))``.
+
 26.12.27
 ~~~~~~~~
 

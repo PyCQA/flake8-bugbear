@@ -1350,11 +1350,11 @@ def _body_shadow_state(
     return shadowed
 
 
-def _b915_mutable_element(node: ast.expr) -> bool:
+def _contains_mutable_literal(node: ast.expr) -> bool:
     if isinstance(node, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp)):
         return True
     if isinstance(node, ast.Tuple):
-        return any(_b915_mutable_element(element) for element in node.elts)
+        return any(_contains_mutable_literal(element) for element in node.elts)
     return _is_list_expression(node)
 
 
@@ -1662,7 +1662,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 if (
                     isinstance(sequence, (ast.List, ast.Tuple))
                     and _b915_can_repeat(count)
-                    and any(_b915_mutable_element(element) for element in sequence.elts)
+                    and any(
+                        _contains_mutable_literal(element) for element in sequence.elts
+                    )
                 ):
                     self.add_error("B915", node)
                     break
@@ -4658,21 +4660,17 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return
 
-        if (
-            _is_list_expression(value)
-            or isinstance(value, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp))
-            or (
-                isinstance(value, ast.Call)
-                and (
-                    self._call_from_module(
-                        value.func, "builtins", {"dict", "list", "set"}, unbound=True
-                    )
-                    or self._call_from_module(
-                        value.func,
-                        "collections",
-                        {"Counter", "OrderedDict", "defaultdict", "deque"},
-                        unbound=True,
-                    )
+        if _contains_mutable_literal(value) or (
+            isinstance(value, ast.Call)
+            and (
+                self._call_from_module(
+                    value.func, "builtins", {"dict", "list", "set"}, unbound=True
+                )
+                or self._call_from_module(
+                    value.func,
+                    "collections",
+                    {"Counter", "OrderedDict", "defaultdict", "deque"},
+                    unbound=True,
                 )
             )
         ):
