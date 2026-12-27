@@ -145,3 +145,23 @@ if expression.find((Column, Identifier)):
 
 if expression.find(Column, Identifier, Placeholder, Parameter):
     pass
+
+# OK: a class isn't a string, so this searches something like a syntax tree.
+if tree.find(Table):
+    pass
+
+if not tree.find(exp.Table):
+    pass
+
+if tree.find(exp.Table, exp.Subquery):
+    pass
+
+if tree.find(_Table):
+    pass
+
+# A constant can be a string.
+if haystack.find(NEEDLE):  # B048: 3
+    pass
+
+if haystack.find(constants.NEEDLE_2):  # B048: 3
+    pass
