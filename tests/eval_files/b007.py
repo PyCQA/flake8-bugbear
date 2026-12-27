@@ -382,3 +382,52 @@ def store_values(state, key, rows):
 async def store_async(state, rows):
     async for state.value in rows:
         pass
+
+
+# These calls can read the loop variables by name.
+for name, size in [("a", 1)]:
+    print("{name}: {size}".format(**locals()))
+
+for name in "ab":
+    print("%(name)s" % vars())
+
+for name in "ab":
+    if name_of_expression:
+        print([eval(expression)])
+
+for name in "ab":
+    pass
+else:
+    exec("print(name)")
+
+
+def calls_that_read_the_scope(code):
+    for name in "ab":
+        print(code.format(**locals()))
+
+    async def f(xs):
+        async for name in xs:
+            exec(code)
+
+
+def calls_that_do_not_read_the_loop_variable(code, obj):
+    for name in "ab":  # B007: 8, "name"
+        vars(obj)
+
+    for name in "ab":  # B007: 8, "name"
+        eval(code, {})
+
+    for name in "ab":  # B007: 8, "name"
+        obj.eval(code)
+        obj.locals()
+
+    for name in "ab":  # B007: 8, "name"
+
+        def f():
+            return locals()
+
+
+def shadowed_builtins(code, eval, locals):
+    for name in "ab":  # B007: 8, "name"
+        eval(code)
+        locals()
