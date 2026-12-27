@@ -871,7 +871,8 @@ UNRELEASED
   value can make the later assignment necessary.
 * B035: report complex literals used as static dict comprehension keys,
   such as ``{1 + 2j: item for item in items}``.
-* B909: check loops over ``iter(x)`` for mutations of ``x``.
+* B909: check loops over ``iter(x)`` for mutations of ``x``, including when
+  nested with ``enumerate()``.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every
   message.
 * B950: count only the whitespace before a long URL or path when deciding whether
