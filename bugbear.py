@@ -3573,6 +3573,14 @@ class BugBearVisitor(ast.NodeVisitor):
         if node.name == "__await__":
             return
 
+        # The value a `types.coroutine` generator returns is the result of awaiting
+        # it. It can't be an `async def`, which can't both yield and return a value.
+        if any(
+            self._call_from_module(decorator, "types", {"coroutine"})
+            for decorator in node.decorator_list
+        ):
+            return
+
         # If the user explicitly wrote the 3-argument version of Generator as the
         # return annotation, they probably know what they were doing.
         returns = node.returns
