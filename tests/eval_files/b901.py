@@ -4,9 +4,13 @@ B901
 """
 
 import collections.abc as cabc
+import types
+import types as ty
 import typing as t
 from collections import abc
 from collections.abc import Generator as Gen
+from types import coroutine
+from types import coroutine as coro
 
 
 def broken():
@@ -172,3 +176,52 @@ def broken_after_return_none(items):
         return ["x"]  # B901: 8
     yield from items
     return None
+
+
+@types.coroutine
+def not_broken_types_coroutine(trap):
+    yield trap
+    return "result"
+
+
+@ty.coroutine
+def not_broken_types_coroutine_module_alias(trap):
+    yield trap
+    return "result"
+
+
+@coroutine
+def not_broken_types_coroutine_imported(trap):
+    yield trap
+    return "result"
+
+
+@functools.wraps(other)
+@coro
+def not_broken_types_coroutine_alias(trap):
+    yield trap
+    return "result"
+
+
+@types.coroutine
+def broken_nested_in_types_coroutine():
+    def inner():
+        yield 1
+        return ["x"]  # B901: 8
+
+    yield from inner()
+
+
+@other.coroutine
+def broken_other_coroutine():
+    yield 1
+    return ["x"]  # B901: 4
+
+
+def broken_shadowed_coroutine(coroutine):
+    @coroutine
+    def inner():
+        yield 1
+        return ["x"]  # B901: 8
+
+    return inner
