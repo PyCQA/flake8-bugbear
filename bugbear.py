@@ -276,7 +276,7 @@ class BugBearChecker:
         max_doc_length: int | None = getattr(self.options, "max_doc_length", None)
         doc_lines = self._doc_line_numbers() if max_doc_length is not None else set()
         noqa_type_ignore_regex = re.compile(
-            r"#\s*(noqa|type:\s*ignore|pragma:)[^#\r\n]*$"
+            r"#\s*((?i:noqa)|type:\s*ignore|pragma:)[^#\r\n]*$"
         )
         if self.lines is None:
             return
