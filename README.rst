@@ -329,6 +329,8 @@ retain instance references, preventing garbage collection. This is also checked
 on ``async def`` methods, where ``alru_cache`` is typically used. Class methods,
 static methods and ``__new__`` don't take an instance, so they aren't reported.
 Neither are methods of enums, whose members live as long as the class anyway.
+A literal ``maxsize`` of zero or less disables caching in ``functools.lru_cache``,
+so it cannot retain the instance.
 
 .. code-block:: python
 
@@ -861,6 +863,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B019: skip ``functools.lru_cache`` with a literal non-positive ``maxsize``,
+  such as ``@lru_cache(0)``, since it stores no keys.
 * B044: report assertions on t-strings, which always produce a truthy
   template object, even for ``t""``.
 * B007: don't report loops that call ``locals()`` or ``vars()``, or ``eval()`` or
