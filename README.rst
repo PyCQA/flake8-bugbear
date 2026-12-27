@@ -863,6 +863,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B018: a parameter or method in another scope no longer hides a discarded
+  call to a lazy builtin like ``map(print, items)``. A local parameter still
+  takes precedence over an explicit import of the builtin.
 * B019: skip ``functools.lru_cache`` with a literal non-positive ``maxsize``,
   such as ``@lru_cache(0)``, since it stores no keys.
 * B044: report assertions on t-strings, which always produce a truthy
