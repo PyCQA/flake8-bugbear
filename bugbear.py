@@ -3845,13 +3845,10 @@ class BugBearVisitor(ast.NodeVisitor):
                     or (
                         isinstance(node.value, ast.Call)
                         and isinstance(node.value.func, ast.Name)
-                        and node.value.func.id in B018_LAZY_FUNCTIONS
-                        and self._bare_name_is_from("builtins", node.value.func.id)
-                    )
-                    or (
-                        isinstance(node.value, ast.Call)
-                        and isinstance(node.value.func, ast.Name)
-                        and node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
+                        and (
+                            node.value.func.id in B018_LAZY_FUNCTIONS
+                            or node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
+                        )
                         # The builtin unless the nearest scope binding it says otherwise.
                         and not self._is_locally_shadowed(
                             "builtins",
