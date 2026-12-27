@@ -42,7 +42,14 @@ dict.fromkeys(keys, 0 * [None])  # B046: 20
 dict.fromkeys(keys, [0] * width + [1])  # B046: 20
 OrderedDict.fromkeys(keys, value=[x for x in xs] + [0])  # B046: 33
 
+# All keys share the mutable elements even when the tuple itself is immutable.
+dict.fromkeys(keys, (0, []))  # B046: 20
+OrderedDict.fromkeys(keys, value=(({},),))  # B046: 33
+
 # good
+dict.fromkeys(keys, (0, ("", None)))
+dict.fromkeys(keys, (make_default(),))
+other.fromkeys(keys, ([],))
 dict.fromkeys(keys, (0,) * width)
 dict.fromkeys(keys, prefix + [0])
 dict.fromkeys(keys, [0] + suffix)
