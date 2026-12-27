@@ -863,6 +863,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't flag a lambda that only the iterator of an inner loop calls, as in
+  ``for chunk in iter(lambda: f.read(8192), b"")`` or a loop over
+  ``itertools.takewhile(lambda v: v < limit, values)``.
 * B048: ignore searches with a compiled regular expression, such as
   ``soup.find(re.compile("^h[1-6]$"))``, which ``str.find()`` cannot accept.
 * B909: track live mutations per control-flow path so ``continue`` preserves
