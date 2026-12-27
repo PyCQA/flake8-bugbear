@@ -1366,7 +1366,8 @@ class BugBearVisitor(ast.NodeVisitor):
     NODE_WINDOW_SIZE = 4
     _b023_seen: set[ast.Name] = field(factory=set, init=False)
     # Lambdas whose defaults were already checked as part of an enclosing
-    # function or ContextVar default, so they are not checked again.
+    # function, NamedTuple field or ContextVar default, so they are not
+    # checked again.
     _b006_checked_lambdas: set[int] = field(factory=set, init=False)
     _closure_reads_cache: dict[int, set[str]] = field(factory=dict, init=False)
     _symtable_root: Any = field(default=False, init=False)
@@ -1934,6 +1935,7 @@ class BugBearVisitor(ast.NodeVisitor):
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         if node.value is not None:
             self.check_for_b003(node.target)
+        self.check_for_b006_in_namedtuple(node)
         self.check_for_b032(node)
         self.check_for_b040_usage(node.value)
         self.check_for_b916([node.target], node.value)
@@ -2102,6 +2104,31 @@ class BugBearVisitor(ast.NodeVisitor):
                 err for err in visitor.errors if err.message.startswith("B006")
             ]
         self.errors.extend(visitor.errors)
+
+    def check_for_b006_in_namedtuple(self, node: ast.AnnAssign) -> None:
+        """Check the default of a ``typing.NamedTuple`` field.
+
+        It becomes an argument default of the generated ``__new__``, so all
+        instances created without a value for the field share it.
+        """
+        class_node = self.contexts[-1].node
+        if (
+            node.value is None
+            or not node.simple
+            or not isinstance(class_node, ast.ClassDef)
+            or not any(
+                self._call_from_module(base, module, {"NamedTuple"})
+                for base in class_node.bases
+                for module in ("typing", "typing_extensions")
+            )
+        ):
+            return
+        visitor = FunctionDefDefaultsVisitor(error_codes["B006"], error_codes["B008"])
+        visitor.visit(node.value)
+        self._b006_checked_lambdas.update(visitor.lambda_ids)
+        self.errors.extend(
+            err for err in visitor.errors if err.message.startswith("B006")
+        )
 
     def check_for_b039(self, node: ast.Call) -> None:
         func = node.func.value if isinstance(node.func, ast.Subscript) else node.func
@@ -4398,7 +4425,8 @@ class BugBearVisitor(ast.NodeVisitor):
         has_pickle_dunder = False
         has_str = False
         # A custom __reduce__ or __reduce_ex__ takes over pickling and copying, so
-        # passing *some* message to super().__init__() is enough for __str__.
+        # passing *some* message to super().__init__() is enough for __str__, and
+        # keyword arguments are fine.
         has_reduce = False
         for fun in node.body:
             if isinstance(fun, ast.FunctionDef) and fun.name in (
@@ -4431,7 +4459,8 @@ class BugBearVisitor(ast.NodeVisitor):
                 for decorator in fun.decorator_list
             ):
                 continue
-            if fun.args.kwonlyargs or fun.args.kwarg:
+            keyword_arg_count = len(fun.args.kwonlyargs) + bool(fun.args.kwarg)
+            if keyword_arg_count and not has_reduce:
                 # kwargs cannot be passed to super().__init__()
                 self.add_error("B042", fun)
                 return
@@ -4441,6 +4470,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 + len(fun.args.args)
                 - 1
                 + (1 if fun.args.vararg else 0)
+                + keyword_arg_count
             )
             if expected_arg_count == 0:
                 # no arguments, don't need to call super().__init__()
