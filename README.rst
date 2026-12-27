@@ -859,6 +859,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.27
+~~~~~~~~
+
 * B906: don't report a method that passes a visit function to another function,
   as in ``map(self.visit, node.args)``.
 * B041: recognize complex literals like ``1 + 2j`` in dictionary keys and values,
