@@ -857,6 +857,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B906: don't report a method that passes a visit function to another function,
+  as in ``map(self.visit, node.args)``.
 * B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8
   does.
 * B902: treat classes inheriting from a metaclass defined in the same module as
