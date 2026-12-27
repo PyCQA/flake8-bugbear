@@ -3751,12 +3751,15 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         # Only direct assignments to the new instance describe its stored fields.
         for stmt in init.body:
-            if not isinstance(stmt, ast.Assign):
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+            elif isinstance(stmt, ast.AnnAssign):
+                target = stmt.target
+            else:
                 return
-            targets = stmt.targets
-            if len(targets) > 1 or not isinstance(targets[0], ast.Attribute):
+            if not isinstance(target, ast.Attribute):
                 return
-            receiver = targets[0].value
+            receiver = target.value
             if not isinstance(receiver, ast.Name) or receiver.id != positional[0].arg:
                 return
             if not isinstance(stmt.value, ast.Name):

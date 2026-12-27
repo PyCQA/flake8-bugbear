@@ -856,6 +856,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B903: also report classes whose ``__init__`` annotates the attributes it
+  assigns, as in ``self.x: int = x``.
 * B041: ignore repeated pairs when a dictionary unpacking or an intervening
   value can make the later assignment necessary.
 * B017: treat ``match=""`` like ``match=None``, as an empty pattern matches every

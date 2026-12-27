@@ -48,6 +48,22 @@ class WarningsExplicitObjectBase(object): # B903: 0
         self.bar = bar
 
 
+class WarningsAnnotatedAssignments: # B903: 0
+    def __init__(self, foo: str, bar: int):
+        self.foo: str = foo
+        self.bar = bar
+
+
+class NoWarningsAnnotationWithoutValue:
+    def __init__(self, foo):
+        self.foo: str
+
+
+class NoWarningsAnnotatedComplicatedAssignment:
+    def __init__(self, foo):
+        self.foo: int = int(foo)
+
+
 class NoWarningsExceptionSubclass(ValueError):
     """A namedtuple can't replace a subclass of another class"""
 
