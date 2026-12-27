@@ -123,3 +123,13 @@ class NameAlias(Base):
 
     @must_override
     def abstract(self): ...
+
+
+class ConditionalAbstractProperty(ABC):
+    if sys.version_info >= (3, 12):
+        @property
+        @abstractmethod
+        def value(self): ...
+
+    @value.setter
+    def value(self, new_value): ...
