@@ -5729,7 +5729,26 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         if isinstance(node.target, ast.Name) and node.target.id in self.imported_names:
             self.imported_names[node.target.id] = None
-        self.generic_visit(node)
+        self.visit(node.target)
+        self._visit_result(node.value)
+
+    def visit_IfExp(self, node: ast.IfExp) -> None:  # noqa: B906
+        self.visit(node.test)
+        self._visit_result(node.body)
+        self._visit_result(node.orelse)
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> None:  # noqa: B906
+        # An empty literal before the last operand of `or` is never the result,
+        # so only the last operand counts.
+        for value in node.values[:-1]:
+            self.visit(value)
+        self._visit_result(node.values[-1])
+
+    def _visit_result(self, node: ast.expr) -> None:
+        """Visit an expression whose value can become the default itself."""
+        self.arg_depth -= 1
+        self.visit(node)
+        self.arg_depth += 1
 
     def visit_Lambda(self, node: ast.Lambda) -> None:  # noqa: B906
         self.lambda_ids.add(id(node))
