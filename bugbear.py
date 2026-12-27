@@ -2377,7 +2377,15 @@ class BugBearVisitor(ast.NodeVisitor):
         elif (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Attribute)
-            and exc.func.attr == "format"
+            and (
+                exc.func.attr == "format"
+                # A single-field f-string can return a str subclass with its
+                # own format_map method.
+                or (
+                    exc.func.attr == "format_map"
+                    and isinstance(exc.func.value, ast.Constant)
+                )
+            )
         ):
             exc = exc.func.value if _is_string(exc.func.value) else None
         if isinstance(
