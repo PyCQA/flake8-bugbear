@@ -181,3 +181,27 @@ class alias_decorator(ABC):  # safe
 class other_module(foo.ABC):  # safe
     def method(self):
         foo()
+
+
+# safe, `read` is abstract whichever branch defines it
+class abc_conditional_abstract_method(ABC):
+    if sys.version_info >= (3, 12):
+        @abstractmethod
+        def read(self, size=-1, /): ...
+    else:
+        @abstractmethod
+        def read(self, size=-1): ...
+
+    def readall(self):
+        return self.read()
+
+
+# an abstract method of a nested class doesn't count
+class abc_conditional_nested_class(ABC):  # B024: 0, "abc_conditional_nested_class"
+    if sys.version_info >= (3, 12):
+        class Nested(ABC):
+            @abstractmethod
+            def read(self): ...
+
+    def readall(self):
+        foo()
