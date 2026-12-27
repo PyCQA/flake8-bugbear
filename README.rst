@@ -640,11 +640,12 @@ allowed, since it does the same as a ``return`` without a value.
 instance methods, and ``cls`` for class methods (which includes ``__new__``
 and ``__init_subclass__``) or instance methods of metaclasses (detected as
 classes inheriting from ``type``, ``ABCMeta``, ``EnumMeta`` or ``EnumType``, written
-either bare or dotted such as ``abc.ABCMeta``). Class methods of metaclasses can
-use ``metacls``, ``mcs`` or ``mcls``. An underscore-prefixed version of an
-accepted name (such as ``_self`` or ``_cls``) is also accepted, ``subcls`` and
-``submetacls`` are accepted for ``__init_subclass__``, and ``metacls`` is
-accepted for ``__new__`` even when ``type`` isn't an explicit base.
+either bare or dotted such as ``abc.ABCMeta``, or from another metaclass defined
+in the same module). Class methods of metaclasses can use ``metacls``, ``mcs`` or
+``mcls``. An underscore-prefixed version of an accepted name (such as ``_self``
+or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
+``__init_subclass__``, and ``metacls`` is accepted for ``__new__`` even when
+``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
 
@@ -856,6 +857,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B902: treat classes inheriting from a metaclass defined in the same module as
+  metaclasses, so their methods can take ``cls``.
 * B904: don't report re-raising a caught exception bound to a non-lowercase
   name, such as ``except ValueError as E: raise E``.
 * B903: also report classes whose ``__init__`` annotates the attributes it

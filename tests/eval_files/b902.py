@@ -151,6 +151,33 @@ class DottedMetaWarnings(abc.ABCMeta):
     def __init__(self, name, bases, d): ... # B902: 17, "'self'", "metaclass instance", "cls"
 
 
+# A class inheriting from a metaclass defined in this module is a metaclass too.
+class IndirectMeta(Meta):
+    def __new__(mcs, name, bases, namespace): ...
+
+    def __init__(cls, name, bases, d): ...
+
+    @classmethod
+    def __prepare__(metacls, name, bases): ...
+
+
+class TwiceIndirectMeta(IndirectMeta):
+    def __call__(cls, value): ...
+
+    def __contains__(self, value): ... # B902: 21, "'self'", "metaclass instance", "cls"
+
+
+class IndirectNotAMetaclass(NotAMetaclass):
+    def instance_method(self): ...
+
+    def __call__(cls): ... # B902: 17, "'cls'", "instance", "self"
+
+
+def shadowed_metaclass(Meta):
+    class NotTheModuleMeta(Meta):
+        def instance_method(self): ...
+
+
 class UnderscoreFirstArgsAllowed:
     def instance_method(_self, value): ...
 
