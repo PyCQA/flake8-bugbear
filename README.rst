@@ -864,6 +864,7 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B031: also check loops over ``enumerate(groupby(...))``.
 * B903: don't flag classes whose ``__init__`` takes ``*args`` or ``**kwargs``,
   since a namedtuple can't.
 * B023: don't flag a name that the function binds itself with an import, an

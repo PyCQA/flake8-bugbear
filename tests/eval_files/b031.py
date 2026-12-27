@@ -561,3 +561,34 @@ for key, group in groupby(items):
             group = list(group)
     print(group)
     print(group)  # B031: 10, "group"
+
+
+def enumerated_groups(items, collect_shop_items):
+    for i, (_section, section_items) in enumerate(groupby(items, key=lambda p: p[1])):
+        collect_shop_items(i, section_items)
+        collect_shop_items(i, section_items)  # B031: 30, "section_items"
+
+    for _i, (_section, section_items) in enumerate(itertools.groupby(items), start=1):
+        for shopper in shoppers:
+            collect_shop_items(shopper, section_items)  # B031: 40, "section_items"
+
+    for i, (_section, section_items) in enumerate(groupby(items)):
+        section_items = list(section_items)
+        collect_shop_items(i, section_items)
+        collect_shop_items(i, section_items)
+
+    # the second target is the whole (key, group) pair
+    for i, pair in enumerate(groupby(items)):
+        collect_shop_items(i, pair)
+        collect_shop_items(i, pair)
+
+    # not a loop over groupby()
+    for i, (_first, second) in enumerate(items.pairs()):
+        collect_shop_items(i, second)
+        collect_shop_items(i, second)
+
+
+def enumerate_is_not_the_builtin(items, enumerate, collect_shop_items):
+    for i, (_section, section_items) in enumerate(groupby(items)):
+        collect_shop_items(i, section_items)
+        collect_shop_items(i, section_items)
