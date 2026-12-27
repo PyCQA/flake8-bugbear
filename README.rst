@@ -631,7 +631,8 @@ syntactically invalid in Python 2. In Python 3 ``return x`` can be used
 in a generator as a return value in conjunction with ``yield from``.
 Users coming from Python 2 may expect the old behavior which might lead
 to bugs.  Use native ``async def`` coroutines or mark intentional
-``return x`` usage with ``# noqa`` on the same line.
+``return x`` usage with ``# noqa`` on the same line. ``return None`` is
+allowed, since it does the same as a ``return`` without a value.
 
 .. _B902:
 
@@ -864,6 +865,7 @@ UNRELEASED
 * B006: also check the defaults of a ``lambda``, which are evaluated
   when the lambda is created and shared between calls, as in
   ``lambda a=[]: a``.
+* B901: don't report ``return None``, which does the same as ``return``.
 * B048: don't report calls that search for a class, as in ``tree.find(exp.Table)``.
 * B031: also check loops over ``enumerate(groupby(...))``.
 * B903: don't flag classes whose ``__init__`` takes ``*args`` or ``**kwargs``,
