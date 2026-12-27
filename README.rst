@@ -859,6 +859,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B041: recognize complex literals like ``1 + 2j`` in dictionary keys and values,
+  including when a key like ``1 + 0j`` overwrites ``1``.
 * B950: ignore ``noqa`` comments in any case, such as ``# NOQA: F401``, as flake8
   does.
 * B902: treat classes inheriting from a metaclass defined in the same module as

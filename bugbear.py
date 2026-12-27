@@ -2049,22 +2049,12 @@ class BugBearVisitor(ast.NodeVisitor):
     def check_for_b041(self, node: ast.Dict) -> None:
         # Complain if there are duplicate key-value pairs in a dictionary literal.
         def convert_to_value(item: ast.expr) -> Any:
-            if isinstance(item, ast.Constant):
-                return item.value
-            elif (
-                isinstance(item, ast.UnaryOp)
-                and isinstance(item.op, (ast.UAdd, ast.USub))
-                and isinstance(item.operand, ast.Constant)
-                and isinstance(item.operand.value, (int, float, complex))
-            ):
-                value = item.operand.value
-                return -value if isinstance(item.op, ast.USub) else +value
-            elif isinstance(item, ast.Tuple):
+            if isinstance(item, ast.Tuple):
                 return tuple(convert_to_value(i) for i in item.elts)
-            elif isinstance(item, ast.Name):
+            if isinstance(item, ast.Name):
                 return B041VariableKeyType(item.id)
-            else:
-                return B041UnhandledKeyType()
+            is_static, value = _literal_value(item)
+            return value if is_static else B041UnhandledKeyType()
 
         last_values: dict[Any, Any] = {}
         for key_node, value_node in zip(node.keys, node.values, strict=True):
