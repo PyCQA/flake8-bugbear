@@ -622,8 +622,10 @@ so there ``@abstractmethod`` has to be the outer decorator.
 .. _B050:
 
 **B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
-``Union[int, int]``. A repeated member is almost always a typo or a bad copy-paste, and
-the duplicate is replaced with a single type at runtime. Nested unions are flattened, so
+``Union[int, int]``. ``X | Y`` is only checked in annotations, where it makes a union;
+elsewhere it is usually a set or flag operation. A repeated member is almost always a
+typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
+Nested unions are flattened, so
 ``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
 are compared structurally, including subscripts such as ``list[int]``; calls are skipped,
 since repeating one may have side effects, and string annotations are not checked.
@@ -876,6 +878,11 @@ UNRELEASED
 
 * B050: new check for duplicate types in a union, such as ``int | int | float``
   or ``Union[int, int]`` (#371).
+* B023: report a lazy iterator that uses the loop variable when it is returned by
+  a lambda that is called right away, as in
+  ``list(starmap(lambda *a: map(lambda b: b + limit, a), values))``.
+* Run faster on large files: walk the module once for import lookups, not once
+  per lookup.
 * B023: don't flag a lambda that only the iterator of an inner loop calls, as in
   ``for chunk in iter(lambda: f.read(8192), b"")`` or a loop over
   ``itertools.takewhile(lambda v: v < limit, values)``.

@@ -1,6 +1,6 @@
 import typing
 import typing as t
-from typing import Annotated, Callable, Literal, Optional, Union
+from typing import Annotated, Callable, Literal, Optional, TypeAlias, Union
 from typing import Union as U
 
 a: int | int | float  # B050: 9, "int"
@@ -34,6 +34,9 @@ def func2() -> str | str:  # B050: 21, "str"
     pass
 
 
+r: TypeAlias = int | int  # B050: 21, "int"
+
+
 # No duplicates, or duplicates we deliberately do not report.
 ok1: int | str
 ok2: Union[int, str]
@@ -48,6 +51,9 @@ ok8: Union[Optional[int], int]
 ok9 = make_type() | make_type()
 # String annotations are out of scope.
 ok10: "int" | "int"
+# Not annotations: these are sets, flags or other operators.
+ok11 = flags | flags
+assert ok11 | ok11 == ok11
 
 
 def shadowed(Union):
