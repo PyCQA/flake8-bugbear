@@ -741,7 +741,9 @@ so changing one row changes the others. Use a comprehension such as
 ``[[0] * columns for _ in range(rows)]`` to create independent rows.
 This optional check recognizes literal containers and comprehensions as elements,
 including mutable elements inside tuples. It does not infer the types of names or calls.
-Repetition by a literal integer of one or less is not reported.
+Repetition by a literal integer of one or less is not reported, and neither is an
+operand of a comparison, as in ``assert grid == [[0, 0]] * 3``, which nothing can
+change afterwards.
 
 .. _B916:
 
@@ -862,6 +864,9 @@ Change Log
 
 UNRELEASED
 ~~~~~~~~~~
+
+* B915: don't report a repeated list that is only compared, as in
+  ``assert grid == [[0, 0]] * 3``.
 
 26.12.28
 ~~~~~~~~
