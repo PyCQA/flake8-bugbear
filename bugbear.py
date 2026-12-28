@@ -1198,10 +1198,15 @@ def _module_binding_is_from(
             if _binds_from_source(node, source, name, source_modules, local):
                 is_from = True
                 break
-            # Conditional imports may be compatibility fallbacks. Only extend
-            # the nested rebinding check to assignments.
+            # Optional imports in try blocks can shadow builtins. Leave
+            # version-guarded imports alone (e.g. izip as zip on Python 2).
             if (
-                node is stmt or isinstance(node, (ast.Assign, ast.AnnAssign))
+                node is stmt
+                or isinstance(node, (ast.Assign, ast.AnnAssign))
+                or (
+                    isinstance(stmt, (ast.Try, ast.TryStar))
+                    and isinstance(node, (ast.Import, ast.ImportFrom))
+                )
             ) and _rebinds_elsewhere(node, local):
                 is_from = False
     if is_from is None:
