@@ -140,6 +140,12 @@ B018_RAISING_BLOCKS = (
     ast.TryStar,
 )
 B908_pytest_functions = {"raises", "warns"}
+# Decorators that turn a generator into a coroutine, so its caller gets the value
+# it returns, as (package, module, name).
+B901_COROUTINE_DECORATORS = (
+    ("twisted.internet", "defer", "inlineCallbacks"),
+    ("tornado", "gen", "coroutine"),
+)
 B908_unittest_methods = {
     "assertRaises",
     "assertRaisesRegex",
@@ -3731,16 +3737,31 @@ class BugBearVisitor(ast.NodeVisitor):
         for child in node.body:
             yield from _loop(node, child)
 
+    def _is_coroutine_decorator(self, decorator: ast.expr) -> bool:
+        """Whether ``decorator`` makes a generator's return value reach its caller."""
+        # The value a `types.coroutine` generator returns is the result of awaiting
+        # it. It can't be an `async def`, which can't both yield and return a value.
+        if self._call_from_module(decorator, "types", {"coroutine"}):
+            return True
+        for package, module, name in B901_COROUTINE_DECORATORS:
+            # "inlineCallbacks", or "defer.inlineCallbacks" after
+            # "import twisted.internet.defer as defer"
+            if self._call_from_module(decorator, f"{package}.{module}", {name}):
+                return True
+            if isinstance(decorator, ast.Attribute) and decorator.attr == name:
+                # "defer.inlineCallbacks" after "from twisted.internet import defer"
+                if self._call_from_module(decorator.value, package, {module}):
+                    return True
+                # "twisted.internet.defer.inlineCallbacks"
+                if _dotted_name(decorator.value) == f"{package}.{module}":
+                    return True
+        return False
+
     def check_for_b901(self, node: ast.FunctionDef) -> None:
         if node.name == "__await__":
             return
 
-        # The value a `types.coroutine` generator returns is the result of awaiting
-        # it. It can't be an `async def`, which can't both yield and return a value.
-        if any(
-            self._call_from_module(decorator, "types", {"coroutine"})
-            for decorator in node.decorator_list
-        ):
+        if any(map(self._is_coroutine_decorator, node.decorator_list)):
             return
 
         # If the user explicitly wrote the 3-argument version of Generator as the
