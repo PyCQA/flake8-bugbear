@@ -23,7 +23,7 @@ import pycodestyle  # type: ignore
 from attrs import define, field
 from flake8.exceptions import PluginExecutionFailed
 
-__version__ = "26.12.27"
+__version__ = "26.12.28"
 
 LOG = logging.getLogger("flake8.bugbear")
 CONTEXTFUL_NODES = (
@@ -61,6 +61,8 @@ B023_ITERTOOLS_FUNCTIONS = {
     "starmap",
     "takewhile",
 }
+# With B023_ITERTOOLS_FUNCTIONS, the calls that return a lazy iterator
+B023_LAZY_BUILTINS = {"enumerate", "filter", "iter", "map", "zip"}
 ABC_ABSTRACT_DECORATORS = {
     "abstractclassmethod",
     "abstractmethod",
@@ -1116,11 +1118,22 @@ def _module_scope_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _module_scope_nodes(child)
 
 
+# Walking the whole module once per lookup is quadratic in its size. flake8 checks
+# one module at a time, so only the current one is kept.
+@lru_cache(maxsize=1)
+def _import_statements(module: ast.Module) -> tuple[ast.Import | ast.ImportFrom, ...]:
+    return tuple(
+        node
+        for node in ast.walk(module)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    )
+
+
 def _module_import_names(module: ast.Module, source: str) -> set[str]:
     """Names that ``import <source>`` or ``import <source> as ...`` bind."""
     return {
         alias.asname or alias.name
-        for node in ast.walk(module)
+        for node in _import_statements(module)
         if isinstance(node, ast.Import)
         for alias in node.names
         if alias.name == source
@@ -1135,7 +1148,7 @@ def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, st
     """
     aliases = {
         alias.asname: alias.name
-        for node in ast.walk(module)
+        for node in _import_statements(module)
         if isinstance(node, ast.ImportFrom)
         and node.level == 0
         and node.module == source
@@ -2588,8 +2601,10 @@ class BugBearVisitor(ast.NodeVisitor):
         # uses, and then if there are any we check for assignment of those names
         # inside the loop body.
         immediately_called = self._immediately_called_functions(loop_node)
+        # lambdas that are called in the iteration, but whose results can outlive it
+        kept_results = [*self._functions_called_by_inner_loops(loop_node)]
         safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = [
-            *self._functions_called_by_inner_loops(loop_node)
+            *kept_results
         ]
         # names bound by the functions a nested function is defined in
         enclosing_names: dict[ast.AST, set[str]] = defaultdict(set)
@@ -2609,6 +2624,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 # an immediately-invoked lambda runs before the iteration ends
                 if isinstance(node.func, ast.Lambda) and not _has_generator(node.func):
                     safe_functions.append(node.func)
+                    kept_results.append(node.func)
 
                 # re.sub() and re.subn() call the replacement before they return
                 if self._call_from_module(node.func, "re", {"sub", "subn"}):
@@ -2653,8 +2669,9 @@ class BugBearVisitor(ast.NodeVisitor):
                         *iterator.args,
                         *(keyword.value for keyword in iterator.keywords),
                     ):
-                        if isinstance(arg, FUNCTION_NODES):
+                        if isinstance(arg, ast.Lambda):
                             safe_functions.append(arg)
+                            kept_results.append(arg)
 
                 # check for key=
                 for keyword in node.keywords:
@@ -2706,8 +2723,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 if isinstance(child, FUNCTION_NODES):
                     enclosing_names[child] |= bound_names
 
-            # find unsafe functions
-            if node not in safe_functions:
+            # find unsafe functions, and iterators that a safe one returns
+            is_safe = node in safe_functions
+            late_names: set[ast.Name] = set()
+            if isinstance(node, ast.Lambda) and node in kept_results:
+                late_names.update(self._names_looked_up_later(node.body))
+                # the loop is over when a returned result is read
+                if late_names and any(
+                    isinstance(statement, ast.Return) and node in ast.walk(statement)
+                    for statement in children_in_scope(loop_node)
+                ):
+                    late_names.clear()
+            if not is_safe or late_names:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 shadowed = _names_shadowed_in_nested_functions(body)
                 errors = []
@@ -2721,6 +2748,8 @@ class BugBearVisitor(ast.NodeVisitor):
                         elif isinstance(name.ctx, ast.Store):
                             argnames.add(name.id)
                 for err in errors:
+                    if is_safe and err not in late_names:
+                        continue
                     if err.id not in argnames and err not in self._b023_seen:
                         self._b023_seen.add(err)  # dedupe across nested loops
                         suspicious_variables.append(err)
@@ -2743,6 +2772,42 @@ class BugBearVisitor(ast.NodeVisitor):
         for err in sorted(suspicious_variables, key=lambda n: n.id):
             if err.id in reassigned_in_loop:
                 self.add_error("B023", err, err.id)
+
+    def _names_looked_up_later(self, node: ast.expr) -> Iterator[ast.Name]:
+        """Names in `node` that are only looked up when its value is read.
+
+        In ``(limit, map(lambda v: v < limit, values))`` that is the second
+        ``limit``. The first iterable of a generator expression is evaluated at
+        once, and so are the arguments of a function that isn't lazy.
+        """
+        if isinstance(node, (ast.Tuple, ast.List)):
+            for element in node.elts:
+                yield from self._names_looked_up_later(element)
+        elif isinstance(node, ast.IfExp):
+            yield from self._names_looked_up_later(node.body)
+            yield from self._names_looked_up_later(node.orelse)
+        elif isinstance(node, ast.GeneratorExp):
+            first = node.generators[0].iter
+            yield from self._names_looked_up_later(first)
+            at_once = set(ast.walk(first))
+            for child in ast.walk(node):
+                if isinstance(child, ast.Name) and child not in at_once:
+                    yield child
+        elif isinstance(node, ast.Call) and (
+            self._call_from_module(
+                node.func, "builtins", B023_LAZY_BUILTINS, unbound=True
+            )
+            or self._call_from_module(
+                node.func, "itertools", B023_ITERTOOLS_FUNCTIONS | {"chain", "islice"}
+            )
+        ):
+            for argument in (*node.args, *(kw.value for kw in node.keywords)):
+                if isinstance(argument, ast.Lambda):
+                    for child in ast.walk(argument.body):
+                        if isinstance(child, ast.Name):
+                            yield child
+                else:
+                    yield from self._names_looked_up_later(argument)
 
     def _functions_called_by_inner_loops(
         self, loop_node: ast.AST
