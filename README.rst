@@ -619,6 +619,17 @@ when the class is defined. Put ``@abstractmethod`` last, directly above the ``de
 ``functools.cached_property`` isn't covered: it doesn't forward ``__isabstractmethod__``,
 so there ``@abstractmethod`` has to be the outer decorator.
 
+.. _B050:
+
+**B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
+``Union[int, int]``. A repeated member is almost always a typo or a bad copy-paste, and
+the duplicate is replaced with a single type at runtime. Nested unions are flattened, so
+``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
+are compared structurally, including subscripts such as ``list[int]``; calls are skipped,
+since repeating one may have side effects, and string annotations are not checked.
+``Optional[X]`` is not expanded into ``X | None``, so ``Optional[int] | int`` is not
+reported.
+
 
 Opinionated warnings
 ~~~~~~~~~~~~~~~~~~~~
@@ -863,6 +874,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B050: new check for duplicate types in a union, such as ``int | int | float``
+  or ``Union[int, int]`` (#371).
 * B023: don't flag a lambda that only the iterator of an inner loop calls, as in
   ``for chunk in iter(lambda: f.read(8192), b"")`` or a loop over
   ``itertools.takewhile(lambda v: v < limit, values)``.

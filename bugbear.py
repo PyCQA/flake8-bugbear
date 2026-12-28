@@ -1452,6 +1452,9 @@ class BugBearVisitor(ast.NodeVisitor):
     _module_classes: dict[str, ast.ClassDef | None] | None = field(
         default=None, init=False
     )
+    # Union nodes (``X | Y`` chains and ``Union[...]``) already flattened into
+    # an enclosing union for B050, so their members are not reported twice.
+    _b050_processed: set[int] = field(factory=set, init=False)
 
     # set to "*" when inside a try/except*, for correctly printing errors
     in_trystar: str = field(default="")
@@ -1665,6 +1668,8 @@ class BugBearVisitor(ast.NodeVisitor):
             self._b008_shadow_bindings((node.name,), imports)
 
     def visit_BinOp(self, node: ast.BinOp) -> None:
+        if isinstance(node.op, ast.BitOr) and id(node) not in self._b050_processed:
+            self.check_for_b050(node)
         if isinstance(node.op, ast.Mult):
             for sequence, count in ((node.left, node.right), (node.right, node.left)):
                 if (
@@ -2050,6 +2055,11 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_Set(self, node: ast.Set) -> None:
         self.check_for_b033(node)
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        if id(node) not in self._b050_processed and self._is_b050_union(node):
+            self.check_for_b050(node)
         self.generic_visit(node)
 
     def visit_Dict(self, node: ast.Dict) -> None:
@@ -4461,6 +4471,99 @@ class BugBearVisitor(ast.NodeVisitor):
             else:
                 seen.add(value)
 
+    def _is_b050_union(self, node: ast.expr) -> bool:
+        if not isinstance(node, ast.Subscript):
+            return False
+        # Cheap pre-check: only ``Union[...]`` / ``typing.Union[...]`` (or an
+        # import alias of them) can match, so most subscripts skip resolving.
+        if isinstance(node.value, ast.Attribute) and node.value.attr != "Union":
+            return False
+        return any(
+            self._call_from_module(node.value, module, {"Union"})
+            for module in ("typing", "typing_extensions")
+        )
+
+    def _b050_members(self, node: ast.expr) -> list[ast.expr]:
+        """Flatten a union into its members.
+
+        ``X | Y`` chains and nested ``Union[...]`` are expanded, so a
+        duplicate is found however the union is spelled. ``Optional[X]`` is
+        deliberately not expanded into ``X | None``: overlapping with an
+        ``Optional`` is left to other linters for now.
+        """
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            self._b050_processed.add(id(node))
+            return self._b050_members(node.left) + self._b050_members(node.right)
+        if self._is_b050_union(node):
+            assert isinstance(node, ast.Subscript)
+            self._b050_processed.add(id(node))
+            elts = (
+                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            )
+            return [member for elt in elts for member in self._b050_members(elt)]
+        return [node]
+
+    def _b050_member_key(
+        self, node: ast.expr, *, in_subscript: bool = False
+    ) -> tuple[Any, ...] | None:
+        """A hashable key for a union member, or ``None`` to skip it.
+
+        Only pure, structurally comparable members are keyed: names,
+        attributes, subscripts such as ``list[int]``, and constants such as
+        ``None``. Calls are skipped, since repeating one may have side
+        effects or return something different. String annotations are
+        skipped too, except inside a subscript, where a string is metadata
+        or a ``Literal`` value rather than a quoted annotation.
+        """
+        if isinstance(node, ast.Name):
+            return ("name", node.id)
+        if isinstance(node, ast.Attribute):
+            base = self._b050_member_key(node.value, in_subscript=in_subscript)
+            return ("attribute", base, node.attr) if base is not None else None
+        if isinstance(node, ast.Subscript):
+            value = self._b050_member_key(node.value, in_subscript=in_subscript)
+            slice_key = self._b050_member_key(node.slice, in_subscript=True)
+            if value is None or slice_key is None:
+                return None
+            return ("subscript", value, slice_key)
+        if isinstance(node, (ast.Tuple, ast.List)):
+            keys = tuple(
+                self._b050_member_key(elt, in_subscript=in_subscript)
+                for elt in node.elts
+            )
+            if any(key is None for key in keys):
+                return None
+            return (type(node).__name__, keys)
+        if isinstance(node, ast.Constant):
+            if node.value is Ellipsis or (
+                isinstance(node.value, str) and not in_subscript
+            ):
+                return None
+            return ("constant", type(node.value).__name__, node.value)
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, (ast.USub, ast.UAdd))
+            and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, (int, float, complex))
+            and not isinstance(node.operand.value, bool)
+        ):
+            value = node.operand.value
+            if isinstance(node.op, ast.USub):
+                value = -value
+            return ("constant", type(value).__name__, value)
+        return None
+
+    def check_for_b050(self, node: ast.expr) -> None:
+        seen: set[tuple[Any, ...]] = set()
+        for member in self._b050_members(node):
+            key = self._b050_member_key(member)
+            if key is None:
+                continue
+            if key in seen:
+                self.add_error("B050", member, ast.unparse(member))
+            else:
+                seen.add(key)
+
     def check_for_b034(self, node: ast.Call) -> None:
         name = self._call_from_module(node.func, "re", {"sub", "subn", "split"})
         if name is None:
@@ -6358,6 +6461,12 @@ error_codes = {
             "B049 `@abstractmethod` is applied to the result of `@{0}`, which raises "
             "`AttributeError`. `@abstractmethod` must be the innermost decorator, "
             "listed after `@{0}`."
+        )
+    ),
+    "B050": Error(
+        message=(
+            "B050 Union should not contain duplicate type {}. Duplicate types "
+            "will be replaced with a single type at runtime."
         )
     ),
     # Warnings disabled by default.
