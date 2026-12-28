@@ -1118,11 +1118,22 @@ def _module_scope_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _module_scope_nodes(child)
 
 
+# Walking the whole module once per lookup is quadratic in its size. flake8 checks
+# one module at a time, so only the current one is kept.
+@lru_cache(maxsize=1)
+def _import_statements(module: ast.Module) -> tuple[ast.Import | ast.ImportFrom, ...]:
+    return tuple(
+        node
+        for node in ast.walk(module)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    )
+
+
 def _module_import_names(module: ast.Module, source: str) -> set[str]:
     """Names that ``import <source>`` or ``import <source> as ...`` bind."""
     return {
         alias.asname or alias.name
-        for node in ast.walk(module)
+        for node in _import_statements(module)
         if isinstance(node, ast.Import)
         for alias in node.names
         if alias.name == source
@@ -1137,7 +1148,7 @@ def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, st
     """
     aliases = {
         alias.asname: alias.name
-        for node in ast.walk(module)
+        for node in _import_statements(module)
         if isinstance(node, ast.ImportFrom)
         and node.level == 0
         and node.module == source
