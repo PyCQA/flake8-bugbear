@@ -863,6 +863,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* Run faster on large files: walk the module once for import lookups, not once
+  per lookup.
 * B023: don't flag a lambda that only the iterator of an inner loop calls, as in
   ``for chunk in iter(lambda: f.read(8192), b"")`` or a loop over
   ``itertools.takewhile(lambda v: v < limit, values)``.
