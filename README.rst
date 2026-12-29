@@ -707,6 +707,11 @@ or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
 ``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
+A function that only the class body calls after defining it isn't checked
+either, as in ``db_for_read = _router_func("db_for_read")`` or a method decorated
+with ``@_logged``. It is a helper of the class body and gets its arguments from
+that call. It is still checked when the class also uses it as a method, as in
+``self.helper()``, or keeps it under another name.
 A function that the class body wraps with ``name = classmethod(name)`` or
 ``name = staticmethod(name)`` is checked like one with the decorator, unless
 the body may keep the plain function too, as ``alias = name`` does.
@@ -1021,6 +1026,9 @@ UNRELEASED
   is used, as in ``func = getattr(x, "__call__", x)`` or
   ``iscoroutinefunction(getattr(x, "__call__", x))``. It is still reported as a
   condition and when it is compared with ``None``.
+* B902: don't report a function that only the class body calls, such as a
+  factory or a decorator the class defines for its own methods, as in
+  ``db_for_read = _router_func("db_for_read")``.
 
 26.12.30
 ~~~~~~~~

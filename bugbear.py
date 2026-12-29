@@ -1775,6 +1775,7 @@ class BugBearVisitor(ast.NodeVisitor):
     # checked again.
     _b006_checked_lambdas: set[int] = field(factory=set, init=False)
     _closure_reads_cache: dict[int, set[str]] = field(factory=dict, init=False)
+    _b902_helpers: dict[int, frozenset[ast.AST]] = field(factory=dict, init=False)
     _symtable_root: Any = field(default=False, init=False)
     _b023_scopes: dict[
         int, tuple[dict[int, ast.AST], dict[str, list[ast.Name]], set[int]]
@@ -5113,6 +5114,12 @@ class BugBearVisitor(ast.NodeVisitor):
             err_node = node
 
         if actual_first_arg not in allowed_first_args:
+            if id(cls) not in self._b902_helpers:
+                self._b902_helpers[id(cls)] = _class_body_helpers(cls)
+            if node in self._b902_helpers[id(cls)]:
+                # A helper that only the class body calls, as in
+                # `x = make_property("x")`, gets its arguments from that call.
+                return
             if not actual_first_arg.startswith(("(", "*")):
                 actual_first_arg = repr(actual_first_arg)
             self.add_error(
@@ -6993,6 +7000,202 @@ def _implicit_string_concatenations(source: str) -> Iterator[tuple[int, int]]:
     except (tokenize.TokenError, SyntaxError):
         return
     yield from _ImplicitConcatenationFinder().find(tokens)
+
+
+def _class_scope_blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
+    """The blocks of `statement` that can run while a class body runs.
+
+    Those are the blocks of an `if`, a loop, a `with`, a `try` or a `match`,
+    apart from a branch that a constant test rules out. The body of a function
+    or of a nested class runs later or in another scope.
+    """
+    if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return []
+    dead = None
+    if isinstance(statement, (ast.If, ast.While)) and isinstance(
+        statement.test, ast.Constant
+    ):
+        # The `else` of `while True` never runs, a `break` skips it.
+        dead = statement.orelse if statement.test.value else statement.body
+    blocks = [getattr(statement, "body", [])]
+    blocks += [handler.body for handler in getattr(statement, "handlers", [])]
+    blocks += [case.body for case in getattr(statement, "cases", [])]
+    blocks += [getattr(statement, "orelse", []), getattr(statement, "finalbody", [])]
+    return [block for block in blocks if block and block is not dead]
+
+
+def _class_scope_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """Yield the statements of `body` and of the blocks nested in them."""
+    for statement in body:
+        yield statement
+        for block in _class_scope_blocks(statement):
+            yield from _class_scope_statements(block)
+
+
+def _class_scope_nodes(statement: ast.stmt) -> Iterator[ast.AST]:
+    """Yield what `statement` itself evaluates or binds while a class body runs.
+
+    Left out are the statements nested in it, see `_class_scope_blocks`, and
+    what runs later or in another scope: the body of a function, of a lambda
+    or of a nested class, a comprehension apart from its first iterable,
+    annotations and the value of a `type` alias.
+    """
+    todo: list[ast.AST] = [statement]
+    while todo:
+        node = todo.pop()
+        if node is not statement:
+            yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo += [*getattr(node, "decorator_list", []), *node.args.defaults]
+            todo += [d for d in node.args.kw_defaults if d is not None]
+        elif isinstance(node, ast.ClassDef):
+            todo += [*node.decorator_list, *node.bases]
+            todo += [keyword.value for keyword in node.keywords]
+        elif isinstance(
+            node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+        ):
+            todo.append(node.generators[0].iter)
+        elif isinstance(node, ast.AnnAssign):
+            if node.value is not None:
+                todo += [node.target, node.value]
+        elif sys.version_info >= (3, 12) and isinstance(node, ast.TypeAlias):
+            todo.append(node.name)
+        else:
+            todo += _live_children(node)
+
+
+def _live_children(node: ast.AST) -> Iterator[ast.AST]:
+    """Yield the parts of `node` that can run, without the nested statements."""
+    if isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant):
+        yield node.body if node.test.value else node.orelse
+    elif isinstance(node, ast.BoolOp):
+        for value in node.values:
+            yield value
+            # `False and x` and `True or x` never get to `x`.
+            if isinstance(value, ast.Constant) and bool(value.value) is isinstance(
+                node.op, ast.Or
+            ):
+                break
+    else:
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(child, ast.stmt):
+                yield child
+
+
+def _bound_name(node: ast.AST) -> str | None:
+    """The name that `node` binds or deletes in its scope, if it does that."""
+    if isinstance(node, ast.Name):
+        return None if isinstance(node.ctx, ast.Load) else node.id
+    if isinstance(node, ast.alias):
+        return node.asname or node.name.partition(".")[0]
+    # A function, a class, an `except ... as name` or a `match` pattern.
+    name = getattr(node, "name", None) or getattr(node, "rest", None)
+    return name if isinstance(name, str) else None
+
+
+class _ClassBodyScan(NamedTuple):
+    """What a class body does with the functions that it defines.
+
+    `holds` maps a name to the functions that it may hold where a statement
+    runs, and `sure` has the names that hold their one function for sure.
+    """
+
+    holds: dict[str, frozenset[ast.FunctionDef | ast.AsyncFunctionDef]]
+    sure: set[str]
+    called: set[ast.FunctionDef | ast.AsyncFunctionDef]
+    used_as_value: set[ast.FunctionDef | ast.AsyncFunctionDef]
+
+
+def _may_bind(statement: ast.stmt, nodes: list[ast.AST]) -> list[ast.AST]:
+    """The nodes that bind a name only if they run while `statement` does.
+
+    That is `:=`, and for a statement with blocks everything in it, because a
+    block, the target of a loop or the name of an `except` may not run.
+    """
+    nested = [
+        inner
+        for block in _class_scope_blocks(statement)
+        for inner in _class_scope_statements(block)
+    ]
+    if not nested:
+        return [node.target for node in nodes if isinstance(node, ast.NamedExpr)]
+    return [*nodes, *nested, *(n for s in nested for n in _class_scope_nodes(s))]
+
+
+def _scan_class_loads(
+    statement: ast.stmt, nodes: list[ast.AST], scan: _ClassBodyScan
+) -> None:
+    """Record the functions that `statement` calls and the ones that it reads."""
+    callees = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
+    callees.update(map(id, getattr(statement, "decorator_list", ())))
+    for node in nodes:
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            continue
+        functions = scan.holds.get(node.id, frozenset())
+        if id(node) not in callees:
+            scan.used_as_value.update(functions)
+        elif node.id in scan.sure:
+            scan.called.update(functions)
+
+
+def _scan_class_block(body: list[ast.stmt], scan: _ClassBodyScan) -> None:
+    """Record in `scan` what the statements of `body` do with the functions."""
+    for statement in body:
+        nodes = list(_class_scope_nodes(statement))
+        # What may not run leaves its names unsure from here on, and in the
+        # blocks of the statement too because a loop can run them again.
+        unsure = set()
+        for node in _may_bind(statement, nodes):
+            name = _bound_name(node) or ""
+            unsure.add(name)
+            scan.sure.discard(name)
+            functions = scan.holds.get(name, frozenset())
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions |= {node}
+            if functions:
+                scan.holds[name] = functions
+        _scan_class_loads(statement, nodes, scan)
+        for node in (*nodes, statement):
+            name = _bound_name(node) or ""
+            if name not in unsure:
+                scan.holds.pop(name, None)
+                scan.sure.discard(name)
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scan.holds[statement.name] = frozenset({statement})
+            scan.sure.add(statement.name)
+        for block in _class_scope_blocks(statement):
+            inner = scan._replace(holds=dict(scan.holds), sure=set(scan.sure))
+            _scan_class_block(block, inner)
+        if isinstance(statement, (ast.Raise, ast.Break, ast.Continue)):
+            # The rest of the block never runs.
+            break
+
+
+def _class_body_helpers(cls: ast.ClassDef) -> frozenset[ast.AST]:
+    """The functions of `cls` that only its own body calls.
+
+    Such a call runs while the class is created, with the plain function and
+    with the arguments written there, as in `x = make_property("x")` or a
+    method decorated with `@make_wrapper`. So the function is a helper of the
+    class body and not a method.
+
+    A call only counts where the name is sure to hold the function. The
+    function is no helper when the class body may also use it as a value, as
+    in `alias = helper`, or when the class reads an attribute of that name, as
+    in `self.helper()`, unless the name can't hold the function any more when
+    the class body ends, as after `value = property(**value())`.
+    """
+    scan = _ClassBodyScan({}, set(), set(), set())
+    _scan_class_block(cls.body, scan)
+    kept: set[ast.AST] = set().union(*scan.holds.values())
+    attributes = {
+        node.attr for node in ast.walk(cls) if isinstance(node, ast.Attribute)
+    }
+    return frozenset(
+        function
+        for function in scan.called - scan.used_as_value
+        if function not in kept or function.name not in attributes
+    )
 
 
 def _is_useless_operation(node: ast.expr) -> bool:
