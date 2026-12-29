@@ -238,6 +238,9 @@ instead of ``except (SomeError,):``.
 
 **B014**: Redundant exception types in ``except (Exception, TypeError):``.
 Write ``except Exception:``, which catches exactly the same exceptions.
+Standard library exceptions that are an alias or a subclass of a builtin one
+are checked too, as in ``except (ValueError, json.JSONDecodeError):`` or
+``except (OSError, socket.timeout):``.
 
 .. code-block:: python
 
@@ -894,6 +897,9 @@ UNRELEASED
 * B018, B031 and other checks that look up builtins: use the binding in effect at
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
+* B014: report more standard library exceptions that are an alias or a
+  subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
+  ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
 
 26.12.30
 ~~~~~~~~

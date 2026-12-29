@@ -74,3 +74,66 @@ try:
 except (ValueError, binascii.Error):  # B014: 0, "ValueError, binascii.Error", "", "ValueError", ""
     # binascii.Error is a subclass of ValueError.
     pass
+
+
+import json
+import socket
+import urllib.error
+
+try:
+    pass
+except (ValueError, json.JSONDecodeError):  # B014: 0, "ValueError, json.JSONDecodeError", "", "ValueError", ""
+    # json.JSONDecodeError is a subclass of ValueError.
+    pass
+
+try:
+    pass
+except (socket.gaierror, OSError, socket.timeout) as e:  # B014: 0, "socket.gaierror, OSError, socket.timeout", " as e", "OSError", ""
+    # Both are subclasses of OSError.
+    pass
+
+try:
+    pass
+except (urllib.error.URLError, Exception):  # B014: 0, "urllib.error.URLError, Exception", "", "Exception", ""
+    # A subclass of OSError is redundant next to the builtin bases of OSError too.
+    pass
+
+try:
+    pass
+except (json.JSONDecodeError, TypeError):
+    # TypeError is not a base of json.JSONDecodeError.
+    pass
+
+try:
+    pass
+except (json.JSONDecodeError, UnicodeDecodeError):
+    # Both are subclasses of ValueError, but neither one covers the other.
+    pass
+
+try:
+    pass
+except (socket.timeout, ConnectionError):
+    # ConnectionError is a subclass of OSError too, not a base of socket.timeout.
+    pass
+
+
+def rebound_module(json, errors):
+    try:
+        pass
+    except (ValueError, json.JSONDecodeError):
+        # This `json` is whatever the caller passes.
+        pass
+    for socket in errors:
+        try:
+            pass
+        except (OSError, socket.timeout):
+            pass
+
+
+def local_import():
+    import urllib.error
+
+    try:
+        pass
+    except (OSError, urllib.error.URLError):  # B014: 4, "OSError, urllib.error.URLError", "", "OSError", ""
+        pass

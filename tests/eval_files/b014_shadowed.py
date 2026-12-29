@@ -31,3 +31,18 @@ try:
     pass
 except (OSError, PermissionError):  # B014: 0, "OSError, PermissionError", "", "OSError", ""
     pass
+
+# These module names are not the standard library ones, so their exceptions
+# may not be subclasses of the builtins.
+import simplejson as json
+from mylib import socket
+
+try:
+    pass
+except (ValueError, json.JSONDecodeError):
+    pass
+
+try:
+    pass
+except (OSError, socket.error, socket.timeout):
+    pass

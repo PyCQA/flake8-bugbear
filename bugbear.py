@@ -556,7 +556,8 @@ def _check_redundant_excepthandlers(
     # builtin exception hierarchy memorised, and include a 'shadowed'
     # subtype without realising that it's redundant.
     # Names in `shadowed` are bound by the module itself, as in
-    # `from mylib import TimeoutError`, so they are not the builtins.
+    # `from mylib import TimeoutError`, so they are not the builtins. A dotted
+    # name is in it when its module name is bound to something else.
     good = sorted(set(names), key=names.index)
     if "BaseException" in good and "BaseException" not in shadowed:
         good = ["BaseException"]
@@ -2625,6 +2626,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 for name in names
                 if not self._bare_name_is_from("builtins", name, module_level=True)
                 or self._is_locally_shadowed("builtins", name, name)
+                or self._is_from_rebound_module(name)
             )
             maybe_error = _check_redundant_excepthandlers(
                 names, node, self.in_trystar, shadowed
@@ -2632,6 +2634,15 @@ class BugBearVisitor(ast.NodeVisitor):
             if maybe_error is not None:
                 self.errors.append(maybe_error)
         return names
+
+    def _is_from_rebound_module(self, name: str) -> bool:
+        """Whether a dotted ``name`` starts with a rebound module name.
+
+        ``json.JSONDecodeError`` is only known to be a ``ValueError`` while
+        ``json`` is the standard library module.
+        """
+        module, dot, _ = name.partition(".")
+        return bool(dot) and self._is_rebound(module, module)
 
     def check_for_b015(self, node: ast.Compare) -> None:
         if not isinstance(self.node_stack[-2], ast.Expr):
@@ -6912,13 +6923,49 @@ B014_REDUNDANT_EXCEPTIONS = {
         "EnvironmentError",
         "WindowsError",
         "mmap.error",
+        "os.error",
+        "resource.error",
         "socket.error",
         "select.error",
+        # and these are subclasses of it
+        "io.UnsupportedOperation",
+        "shutil.Error",
+        "signal.ItimerError",
+        "smtplib.SMTPException",
+        "socket.gaierror",
+        "socket.herror",
+        "socket.timeout",
+        "ssl.SSLError",
+        "urllib.error.HTTPError",
+        "urllib.error.URLError",
     },
     "ValueError": {
         "binascii.Error",
+        "io.UnsupportedOperation",
+        "ipaddress.AddressValueError",
+        "ipaddress.NetmaskValueError",
+        "json.JSONDecodeError",
+        "json.decoder.JSONDecodeError",
+        "statistics.StatisticsError",
+        "tomllib.TOMLDecodeError",
     },
+    "AttributeError": {"dataclasses.FrozenInstanceError"},
+    "ConnectionResetError": {"http.client.RemoteDisconnected"},
+    "EOFError": {"asyncio.IncompleteReadError"},
+    "ImportError": {"zipimport.ZipImportError"},
+    "KeyError": {"zoneinfo.ZoneInfoNotFoundError"},
+    "ModuleNotFoundError": {"importlib.metadata.PackageNotFoundError"},
+    "RuntimeError": {
+        "concurrent.futures.BrokenExecutor",
+        "threading.BrokenBarrierError",
+    },
+    "ZeroDivisionError": {"decimal.DivisionByZero"},
 }
+# A name listed above is just as redundant next to a builtin base of its key,
+# as in `except (Exception, json.JSONDecodeError):`.
+for _primary, _covered in tuple(B014_REDUNDANT_EXCEPTIONS.items()):
+    for _base in getattr(builtins, _primary).__mro__[1:-2]:
+        B014_REDUNDANT_EXCEPTIONS.setdefault(_base.__name__, set()).update(_covered)
 # Expressions in an `except` clause whose value is only known at runtime.
 B030_RUNTIME_HANDLERS = (
     ast.Call,
