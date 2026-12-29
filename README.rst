@@ -290,7 +290,11 @@ specific exception (builtin or custom), or use ``assertRaisesRegex``
 (if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
 (e.g. ``with self.assertRaises(Exception) as ex:``). A tuple containing
-``Exception`` or ``BaseException`` is just as broad.
+``Exception`` or ``BaseException`` is just as broad. So is the call form,
+``self.assertRaises(Exception, func, arg)`` or
+``pytest.raises(Exception, func, arg)``, which is reported when its result
+is not used. A ``match`` or ``check`` filter needs the context manager form,
+since the call form passes keyword arguments on to ``func``.
 
 .. code-block:: python
 
@@ -913,6 +917,9 @@ UNRELEASED
   such as ``from itertools import izip as zip`` from hiding builtins.
 * B909: detect dictionary mutations while iterating over a dictionary or its
   views with ``reversed()`` (see #454).
+* B017: report the call form too, as in
+  ``self.assertRaises(Exception, func, arg)`` and
+  ``pytest.raises(Exception, func, arg)``.
 
 26.12.28
 ~~~~~~~~

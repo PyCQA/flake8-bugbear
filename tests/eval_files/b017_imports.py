@@ -8,6 +8,8 @@ with expect_error(BaseException):  # B017: 0
     pass
 with expect_error(Exception, match="expected"):
     pass
+pt.raises(Exception, int, "x")  # B017: 0
+expect_error(BaseException, int, "x")  # B017: 0
 
 
 def local_import():
@@ -20,3 +22,8 @@ def local_import():
 def shadowed(raises):
     with raises(Exception):
         pass
+    raises(Exception, int, "x")
+
+
+def shadowed_module(pt):
+    pt.raises(Exception, int, "x")

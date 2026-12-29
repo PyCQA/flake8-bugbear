@@ -767,6 +767,30 @@ def _module_bound_names(stmt: ast.AST) -> Iterator[str]:
         stack.extend(ast.iter_child_nodes(node))
 
 
+def _binds_name(body: list[ast.stmt], name: str, module: str) -> bool:
+    """Whether ``body`` binds ``name``, other than by importing ``<module>`` as it.
+
+    That import is ``import <module>``, ``import <module>.<submodule>`` or
+    ``import <module> as <name>``. The bodies of nested functions and classes
+    are scopes of their own, so they are not looked at.
+    """
+    bound = sum(
+        bound_name == name for stmt in body for bound_name in _module_bound_names(stmt)
+    )
+    imported = sum(
+        (
+            alias.name == module and alias.asname == name
+            if alias.asname
+            else alias.name.partition(".")[0] == module == name
+        )
+        for stmt in body
+        for node in _module_scope_nodes(stmt)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    )
+    return bound > imported
+
+
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
     """Tables of the functions nested in `table`, looking through class bodies and
     the annotation and type parameter scopes of Python 3.12+."""
@@ -1500,6 +1524,11 @@ class BugBearVisitor(ast.NodeVisitor):
     )
     # Names a module (itertools) is imported as in this module.
     _module_names: dict[str, set[str]] = field(factory=dict, init=False)
+    # Whether a scope binds a name itself, apart from importing the module
+    # it stands for, by scope, name and module.
+    _rebound_names: dict[tuple[ast.AST, str, str], bool] = field(
+        factory=dict, init=False
+    )
     # Names imported from a module (itertools) under another name, to the
     # imported name.
     _from_import_aliases: dict[str, dict[str, str]] = field(factory=dict, init=False)
@@ -1811,6 +1840,7 @@ class BugBearVisitor(ast.NodeVisitor):
                         "B010" if node.func.id == "setattr" else "B043", node
                     )
 
+        self.check_for_b017_call(node)
         self.check_for_b026(node)
         self.check_for_b028(node)
         self.check_for_b034(node)
@@ -2571,6 +2601,65 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 self.add_error("B017", node)
                 return
+
+    def check_for_b017_call(self, node: ast.Call) -> None:
+        """Checks for the call form, 'assertRaises(Exception, func, arg)' or
+        'pytest.raises(Exception, func, arg)'.
+
+        It calls func right away, so it is as broad as the with form. A
+        `match` or `check` filter needs the with form, since keyword arguments
+        go to func here. Only a standalone call is reported: `pytest.raises`
+        returns the exception info there, which the test can still inspect.
+        A rebound `Exception`, `BaseException` or `pytest` is left alone.
+        """
+        if (
+            len(node.args) < 2
+            or not isinstance(self.node_stack[-2], ast.Expr)
+            or any(isinstance(arg, ast.Starred) for arg in node.args[:2])
+            or not any(
+                isinstance(exc, ast.Name)
+                and exc.id in {"Exception", "BaseException"}
+                and not self._is_rebound(exc.id, "builtins")
+                for exc in _flatten_excepthandler(node.args[0])
+            )
+        ):
+            return
+
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "assertRaises":
+            self.add_error("B017", node)
+        elif self._call_from_module(func, "pytest", {"raises"}) and not (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and self._is_rebound(func.value.id, "pytest")
+        ):
+            self.add_error("B017", node)
+
+    def _is_rebound(self, name: str, module: str) -> bool:
+        """Whether ``name`` may not be the builtin or the module ``<module>`` here.
+
+        That is when an enclosing function takes it as a parameter, or when
+        the module, an enclosing function or the class body the code sits in
+        binds it. Importing ``<module>`` as that name doesn't count.
+        """
+        last_idx = len(self.contexts) - 1
+        for idx, context in enumerate(self.contexts):
+            scope = context.node
+            if isinstance(scope, ast.ClassDef):
+                # methods don't see the names of the class body
+                if idx != last_idx:
+                    continue
+            elif isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if name in _function_arg_names(scope.args):
+                    return True
+            elif not isinstance(scope, ast.Module):
+                continue
+            key = (scope, name, module)
+            if key not in self._rebound_names:
+                self._rebound_names[key] = _binds_name(scope.body, name, module)
+            if self._rebound_names[key]:
+                return True
+        return False
 
     def check_for_b019(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if not self.contexts or not isinstance(self.contexts[-1].node, ast.ClassDef):
