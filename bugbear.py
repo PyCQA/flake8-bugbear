@@ -1716,6 +1716,20 @@ class BugBearVisitor(ast.NodeVisitor):
         if imports is not None and node.name is not None:
             self._b008_shadow_bindings((node.name,), imports)
 
+    def _is_only_compared(self) -> bool:
+        """Whether the current node is only part of an operand of a comparison.
+
+        Nothing keeps such an operand, so nothing can change it afterwards.
+        """
+        for parent in reversed(self.node_stack[:-1]):
+            if isinstance(parent, ast.Compare):
+                return True
+            if not isinstance(
+                parent, (ast.BinOp, ast.List, ast.Tuple, ast.Dict, ast.Starred)
+            ):
+                return False
+        return False
+
     def visit_BinOp(self, node: ast.BinOp) -> None:
         if (
             isinstance(node.op, ast.BitOr)
@@ -1731,6 +1745,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     and any(
                         _contains_mutable_literal(element) for element in sequence.elts
                     )
+                    and not self._is_only_compared()
                 ):
                     self.add_error("B915", node)
                     break
