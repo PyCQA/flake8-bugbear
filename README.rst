@@ -891,6 +891,8 @@ UNRELEASED
 
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
+* B050: report duplicate union members containing ``...``, such as
+  ``tuple[int, ...] | tuple[int, ...]``.
 
 26.12.29
 ~~~~~~~~

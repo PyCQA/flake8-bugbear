@@ -35,6 +35,11 @@ def func2() -> str | str:  # B050: 21, "str"
 
 
 r: TypeAlias = int | int  # B050: 21, "int"
+s: tuple[int, ...] | tuple[int, ...]  # B050: 21, "tuple[int, ...]"
+t: Union[tuple[int, ...], tuple[int, ...]]  # B050: 26, "tuple[int, ...]"
+u: Callable[..., int] | Callable[..., int]  # B050: 24, "Callable[..., int]"
+v: list[tuple[int, ...]] | list[tuple[int, ...]]  # B050: 27, "list[tuple[int, ...]]"
+w: ... | ...  # B050: 9, "..."
 
 
 # No duplicates, or duplicates we deliberately do not report.
@@ -54,6 +59,10 @@ ok10: "int" | "int"
 # Not annotations: these are sets, flags or other operators.
 ok11 = flags | flags
 assert ok11 | ok11 == ok11
+ok12: tuple[int, ...] | tuple[str, ...]
+ok13: tuple[int, ...] | tuple[int, int]
+# Not an annotation, so ``|`` is not checked even with ``...`` members.
+ok14 = tuple[int, ...] | tuple[int, ...]
 
 
 def shadowed(Union):
