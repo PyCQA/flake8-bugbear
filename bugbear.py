@@ -3614,7 +3614,8 @@ class BugBearVisitor(ast.NodeVisitor):
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
-        finder.visit(node.value)
+        if node.value is not None:
+            finder.visit(node.value)
         for gen in node.generators:
             yield from names_from_assignments(gen.target)
             finder.visit(gen.ifs)
