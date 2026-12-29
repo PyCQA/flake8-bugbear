@@ -623,6 +623,19 @@ when the class is defined. Put ``@abstractmethod`` last, directly above the ``de
 ``functools.cached_property`` isn't covered: it doesn't forward ``__isabstractmethod__``,
 so there ``@abstractmethod`` has to be the outer decorator.
 
+.. _B050:
+
+**B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
+``Union[int, int]``. ``X | Y`` is only checked in annotations, where it makes a union;
+elsewhere it is usually a set or flag operation. A repeated member is almost always a
+typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
+Nested unions are flattened, so
+``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
+are compared structurally, including subscripts such as ``list[int]``; calls are skipped,
+since repeating one may have side effects, and string annotations are not checked.
+``Optional[X]`` is not expanded into ``X | None``, so ``Optional[int] | int`` is not
+reported.
+
 
 Opinionated warnings
 ~~~~~~~~~~~~~~~~~~~~
@@ -867,6 +880,11 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B024: don't report an abstract base class whose only method is
+  ``__subclasshook__``, such as rich's ``RichRenderable``. It is there for
+  ``isinstance()`` checks, and making the hook abstract would break subclasses.
+* B050: new check for duplicate types in a union, such as ``int | int | float``
+  or ``Union[int, int]`` (#371).
 * B010, B043: don't report ``setattr(x, "__debug__", val)`` and
   ``delattr(x, "__debug__")``. ``x.__debug__ = val`` is a syntax error, and so
   is ``del x.__debug__`` from Python 3.14.
