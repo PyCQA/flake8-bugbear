@@ -889,6 +889,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B046: flag a shared mutable buffer in calls such as
+  ``dict.fromkeys(keys, bytearray())``.
+
 26.12.29
 ~~~~~~~~
 
