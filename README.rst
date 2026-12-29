@@ -114,6 +114,11 @@ results.  Use ``callable(x)`` for consistent results.
     if callable(x):
         x()
 
+``getattr(x, '__call__', None)`` is reported in the same way when only its truth
+is used, as in a condition or in ``bool(...)``, and when it is compared with
+``None``. It isn't when the method itself is used, as in
+``func = getattr(x, '__call__', x)``.
+
 More examples: `B004 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b004.py>`_.
 
 .. _B005:
@@ -982,6 +987,10 @@ UNRELEASED
   ``itertools.count()``, whose batches are all complete.
 * B024, B027: recognize abstract members that are assigned in the class body, such as
   ``name = abc.abstractproperty()`` or ``name = property(abstractmethod(function))``.
+* B004: don't report ``getattr(x, "__call__", default)`` when the method itself
+  is used, as in ``func = getattr(x, "__call__", x)`` or
+  ``iscoroutinefunction(getattr(x, "__call__", x))``. It is still reported as a
+  condition and when it is compared with ``None``.
 
 26.12.30
 ~~~~~~~~

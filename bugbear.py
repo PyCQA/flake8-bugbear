@@ -2099,6 +2099,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     attr_func in ("getattr", "hasattr")
                     and isinstance(node.args[1], ast.Constant)
                     and node.args[1].value == "__call__"
+                    and (attr_func == "hasattr" or self._b004_is_tested(node))
                 ):
                     self.add_error("B004", node)
                 if (
@@ -4491,6 +4492,151 @@ class BugBearVisitor(ast.NodeVisitor):
                 self._scope_header_shadows(context.node, node.id)
                 for context in self.contexts
             )
+        )
+
+    def _b004_is_tested(self, node: ast.Call) -> bool:
+        """Whether ``getattr(x, "__call__", ...)`` only asks if ``x`` is callable.
+
+        It does when nothing but its truth is used, as in
+        ``if getattr(x, "__call__", None):`` or ``bool(getattr(x, "__call__", None))``,
+        and when it is compared with ``None`` or with its own default, as in
+        ``getattr(x, "__call__", None) is not None``.
+
+        Anywhere else the method itself is used, as in
+        ``iscoroutinefunction(getattr(x, "__call__", x))`` or
+        ``call = getattr(x, "__call__", None) or x``, which ``callable(x)``
+        can't replace.
+        """
+        # A comprehension has a node stack of its own, so join them all.
+        path = [parent for context in self.contexts for parent in context.stack]
+        ancestors = path[-2::-1]
+        # An operand of `and` or `or` and a branch of `a if b else c` can be
+        # the result, so what counts is how that result is used.
+        child: ast.AST = node
+        for index, parent in enumerate(ancestors):
+            if isinstance(parent, ast.BoolOp) or (
+                isinstance(parent, ast.IfExp) and parent.test is not child
+            ):
+                child = parent
+                continue
+            return self._b004_tests(parent, child, node) or self._b004_truth_call(
+                ancestors[index : index + 2], child
+            )
+        return False
+
+    def _b004_truth_call(self, parents: list[ast.AST], value: ast.AST) -> bool:
+        """Whether a builtin only tests the truth of `value`.
+
+        `parents` has the parent of `value` and the parent of that one.
+        ``bool(value)`` does, and so do ``any`` and ``all`` for an element of
+        the list or of the comprehension that they get. ``any(value)`` iterates
+        over the value and ``bool([value])`` tests the list.
+        """
+        names = {"bool"}
+        call = parents[0]
+        if isinstance(call, (ast.List, ast.Tuple, ast.Set)) or (
+            isinstance(call, (ast.GeneratorExp, ast.ListComp, ast.SetComp))
+            and call.elt is value
+        ):
+            names = {"any", "all"}
+            value = call
+            call = parents[-1]
+        return (
+            isinstance(call, ast.Call)
+            and call.args == [value]
+            and not call.keywords
+            and self._b004_is_builtin(call, names)
+        )
+
+    def _b004_is_builtin(self, call: ast.Call, names: set[str]) -> bool:
+        """Whether `call` calls one of the builtins `names`.
+
+        The name is looked up in the scope of the call, which is outside of a
+        comprehension that holds the value.
+        """
+        contexts = self.contexts
+        index = max(
+            position
+            for position, context in enumerate(contexts)
+            if any(parent is call for parent in context.stack)
+        )
+        # A default runs before its function has the parameters, so a parameter
+        # with the name of the builtin doesn't hide it there.
+        self.contexts = [
+            context
+            for context, inner in zip(
+                contexts[: index + 1], [*contexts[1 : index + 1], None], strict=True
+            )
+            if not self._b004_runs_outside(context, inner)
+        ]
+        # A class reads its names in order, so the statement that the call is
+        # a default or a decorator of stays the place where the class is read.
+        last = self.contexts[-1]
+        if isinstance(last.node, ast.ClassDef) and last is not contexts[index]:
+            position = next(i for i, context in enumerate(contexts) if context is last)
+            inner = contexts[position + 1].node
+            if isinstance(inner, ast.stmt):
+                self.contexts[-1] = Context(last.node, [*last.stack, inner])
+        try:
+            return (
+                self._call_from_module(call.func, "builtins", names, unbound=True)
+                is not None
+            )
+        finally:
+            self.contexts = contexts
+
+    @staticmethod
+    def _b004_runs_outside(context: Context, inner: Context | None) -> bool:
+        """Whether the visitor is in a part of `context` that runs around it.
+
+        A default, a decorator, an annotation and a base class run in the scope
+        that holds the function or the class, and so does the first iterable
+        of a comprehension. `inner` is the next context on the way down.
+        """
+        scope = context.node
+        path = [*context.stack[1:3], *([inner.node] if inner else [])]
+        if not path:
+            return False
+        if isinstance(scope, COMPREHENSION_NODES):
+            first = scope.generators[0]
+            return path[0] is first and len(path) > 1 and path[1] is first.iter
+        if isinstance(scope, ast.Lambda):
+            return path[0] is not scope.body
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return all(path[0] is not statement for statement in scope.body)
+        return False
+
+    @staticmethod
+    def _b004_tests(parent: ast.AST, child: ast.AST, node: ast.Call) -> bool:
+        """Whether `parent` only tests `child`, which gives the value of `node`."""
+        if isinstance(parent, ast.UnaryOp):
+            return isinstance(parent.op, ast.Not)
+        if isinstance(parent, (ast.If, ast.While, ast.Assert, ast.IfExp)):
+            return parent.test is child
+        if isinstance(parent, ast.match_case):
+            return parent.guard is child
+        if isinstance(parent, ast.comprehension):
+            return child in parent.ifs
+        if not isinstance(parent, ast.Compare) or child is not node:
+            return False
+        # A comparison with `None` or with the default of the call checks that
+        # the method was found. One with another value, as in
+        # `getattr(x, "__call__", None) is handler`, uses the method.
+        default = ast.dump(node.args[2]) if len(node.args) > 2 else None
+        operands = [parent.left, *parent.comparators]
+        index = operands.index(node)
+        links = []
+        if index > 0:
+            links.append((parent.ops[index - 1], operands[index - 1]))
+        if index < len(parent.ops):
+            links.append((parent.ops[index], operands[index + 1]))
+        return all(
+            isinstance(op, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))
+            and (
+                (isinstance(other, ast.Constant) and other.value is None)
+                or ast.dump(other) == default
+            )
+            for op, other in links
         )
 
     def _is_compiled_regex(self, node: ast.expr) -> bool:
