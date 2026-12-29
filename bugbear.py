@@ -207,6 +207,29 @@ def _defines_a_generator(function_node: ast.FunctionDef) -> bool:
     return False
 
 
+def _before_loop_exit(body: list[ast.stmt]) -> Iterator[ast.AST]:
+    """Nodes that can only run in the last iteration of this loop."""
+    exits = _always_leaves(body)
+    for stmt in reversed(body):
+        if exits:
+            # A continue can take earlier stores into another iteration.
+            nodes = list(ast.walk(stmt))
+            if not any(isinstance(node, ast.Continue) for node in nodes):
+                yield from nodes
+                continue
+            exits = False
+        # A break in a nested loop doesn't end this one.
+        if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, *FUNCTION_NODES)):
+            continue
+        for block in (
+            stmt,
+            *getattr(stmt, "handlers", ()),
+            *getattr(stmt, "cases", ()),
+        ):
+            for name in ("body", "orelse", "finalbody"):
+                yield from _before_loop_exit(getattr(block, name, []))
+
+
 def _is_rebound(
     name: str, names_used: dict[str, list[ast.Name]], parents: dict[int, ast.AST]
 ) -> bool:
@@ -737,6 +760,27 @@ def _statements_through_with(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             yield from _statements_through_with(statement.body)
 
 
+def _blocks_in_scope(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
+    """``body`` and the blocks nested in it, such as those of an ``if`` or a loop.
+
+    A ``with`` block belongs to the block it is in, as it runs along with it.
+    """
+    yield body
+    for statement in _statements_through_with(body):
+        if isinstance(
+            statement, (*FUNCTION_NODES, ast.ClassDef, ast.With, ast.AsyncWith)
+        ):
+            continue
+        for node in (
+            statement,
+            *getattr(statement, "handlers", ()),
+            *getattr(statement, "cases", ()),
+        ):
+            for name in ("body", "orelse", "finalbody"):
+                if block := getattr(node, name, None):
+                    yield from _blocks_in_scope(block)
+
+
 def _module_bound_names(stmt: ast.AST) -> Iterator[str]:
     """Names a module-level statement binds, without entering nested scopes."""
     stack: list[ast.AST] = [stmt]
@@ -862,7 +906,6 @@ class ExceptBaseExceptionVisitor(ast.NodeVisitor):
 
 @define
 class B040CaughtException:
-    name: str
     has_note: bool
 
 
@@ -1486,7 +1529,8 @@ class BugBearVisitor(ast.NodeVisitor):
     node_window: list[ast.AST] = field(factory=list)
     errors: list[error] = field(factory=list)
     contexts: list[Context] = field(factory=list)
-    b040_caught_exception: B040CaughtException | None = field(default=None)
+    # The caught exceptions that are in scope and not used so far, by name.
+    b040_caught_exceptions: dict[str, B040CaughtException] = field(factory=dict)
 
     NODE_WINDOW_SIZE = 4
     _b023_seen: set[ast.Name] = field(factory=set, init=False)
@@ -1727,11 +1771,12 @@ class BugBearVisitor(ast.NodeVisitor):
             self.generic_visit(node)
             return
 
-        old_b040_caught_exception = self.b040_caught_exception
-        if node.name is None:
-            self.b040_caught_exception = None
-        else:
-            self.b040_caught_exception = B040CaughtException(node.name, False)
+        outer_exceptions = self.b040_caught_exceptions
+        if node.name is not None:
+            self.b040_caught_exceptions = {
+                **outer_exceptions,
+                node.name: B040CaughtException(has_note=False),
+            }
 
         names = self.check_for_b013_b014_b029_b030(node)
 
@@ -1744,12 +1789,16 @@ class BugBearVisitor(ast.NodeVisitor):
 
         self.generic_visit(node)
 
-        if (
-            self.b040_caught_exception is not None
-            and self.b040_caught_exception.has_note
-        ):
+        unused_exceptions = self.b040_caught_exceptions
+        if node.name in unused_exceptions and unused_exceptions[node.name].has_note:
             self.add_error("B040", node)
-        self.b040_caught_exception = old_b040_caught_exception
+        # This handler may have used the exception of one it is nested in, unless
+        # its own exception has the same name.
+        self.b040_caught_exceptions = {
+            name: exception
+            for name, exception in outer_exceptions.items()
+            if name == node.name or name in unused_exceptions
+        }
         imports = self._b008_binding_imports()
         if imports is not None and node.name is not None:
             self._b008_shadow_bindings((node.name,), imports)
@@ -1797,10 +1846,10 @@ class BugBearVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        is_b040_add_note = False
+        b040_note_receiver = None
         if isinstance(node.func, ast.Attribute):
             self.check_for_b005(node)
-            is_b040_add_note = self.check_for_b040_add_note(node.func)
+            b040_note_receiver = self.check_for_b040_add_note(node.func)
         elif isinstance(node.func, ast.Name):
             # Check for getattr/setattr/delattr with constant attribute names
             with suppress(AttributeError, IndexError):
@@ -1853,20 +1902,22 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b917(node)
         self.check_for_b048(node)
 
-        # no need for copying, if used in nested calls it will be set to None
-        current_b040_caught_exception = self.b040_caught_exception
-        if not is_b040_add_note:
-            self.check_for_b040_usage(node.args)
-            self.check_for_b040_usage(node.keywords)
-            if self.b040_caught_exception and _reports_handled_exception(node):
-                self._b040_use_current_exception()
+        # no need for copying, if used in nested calls it will be replaced
+        current_b040_caught_exceptions = self.b040_caught_exceptions
+        self.check_for_b040_usage(node.args)
+        self.check_for_b040_usage(node.keywords)
+        if self.b040_caught_exceptions and _reports_handled_exception(node):
+            self._b040_use_current_exception()
 
         self.generic_visit(node)
 
-        if is_b040_add_note:
-            # Avoid nested calls within the parameter list using the variable itself.
+        if b040_note_receiver is not None:
+            # A note about the exception itself doesn't use it.
             # e.g. `e.add_note(str(e))`
-            self.b040_caught_exception = current_b040_caught_exception
+            self.b040_caught_exceptions = {
+                **self.b040_caught_exceptions,
+                b040_note_receiver: current_b040_caught_exceptions[b040_note_receiver],
+            }
 
     def _is_mangled_in_class(self, name: str) -> bool:
         return (
@@ -2868,11 +2919,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
             # a function that is only ever *called* in the loop body cannot
             # outlive the iteration its free variables were assigned in
-            if (
-                isinstance(node, ast.FunctionDef)
-                and not node.decorator_list
-                and node.name in immediately_called
-            ):
+            if isinstance(node, ast.FunctionDef) and node in immediately_called:
                 safe_functions.append(node)
 
             if not isinstance(node, FUNCTION_NODES):
@@ -2913,6 +2960,16 @@ class BugBearVisitor(ast.NodeVisitor):
                     for statement in children_in_scope(loop_node)
                 ):
                     late_names.clear()
+            elif is_safe and isinstance(node, ast.FunctionDef):
+                # The call runs now, but a generator it returns can be saved
+                # for later. Only look at returns in the function's own scope.
+                for stmt in scope_nodes:
+                    if isinstance(stmt, ast.Return) and isinstance(
+                        stmt.value, ast.GeneratorExp
+                    ):
+                        late_names.update(self._names_looked_up_later(stmt.value))
+                if late_names and not self._saves_call_result(loop_node, node.name):
+                    late_names.clear()
             if not is_safe or late_names:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 shadowed = _names_shadowed_in_nested_functions(body)
@@ -2951,6 +3008,43 @@ class BugBearVisitor(ast.NodeVisitor):
         for err in sorted(suspicious_variables, key=lambda n: n.id):
             if err.id in reassigned_in_loop:
                 self.add_error("B023", err, err.id)
+
+    def _saves_call_result(self, loop_node: ast.AST, name: str) -> bool:
+        """Is the result of a direct call saved in a container?"""
+        body = getattr(loop_node, "body", [])
+        before_exit = set(_before_loop_exit(body))
+        # A container made in the loop may be read in the same iteration.
+        made_in_loop = {bound for stmt in body for bound in _module_bound_names(stmt)}
+        parents, names_used, _ = self._scope_reference_index(loop_node)
+        for reference in names_used[name]:
+            # _immediately_called_functions established that every use is a call.
+            call = parents[id(reference)]
+            parent = parents[id(call)]
+            if parent in before_exit:
+                continue
+            if (
+                isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Attribute)
+                and parent.func.attr in {"add", "append", "appendleft", "insert"}
+                and parent.args[-1] is call
+            ):
+                container = parent.func.value
+            else:
+                if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+                    target = parent.targets[0]
+                elif isinstance(parent, ast.AnnAssign) and parent.value is call:
+                    target = parent.target
+                else:
+                    continue
+                # Slice assignment consumes the iterator.
+                if not isinstance(target, ast.Subscript) or isinstance(
+                    target.slice, ast.Slice
+                ):
+                    continue
+                container = target.value
+            if not isinstance(container, ast.Name) or container.id not in made_in_loop:
+                return True
+        return False
 
     def _names_looked_up_later(self, node: ast.expr) -> Iterator[ast.Name]:
         """Names in `node` that are only looked up when its value is read.
@@ -3043,15 +3137,15 @@ class BugBearVisitor(ast.NodeVisitor):
             | ast.ListComp
             | ast.DictComp
         ),
-    ) -> set[str]:
-        """Names of functions defined in the loop that cannot outlive an iteration.
+    ) -> set[ast.FunctionDef]:
+        """Functions defined in the loop that cannot outlive an iteration.
 
         A function defined in a loop is only subject to the late-binding gotcha
         B023 warns about if a reference to it survives the iteration it was
-        created in. So a name is reported here -- and thus exempted -- only when
-        every reference to it, anywhere in the enclosing scope, is a direct call
-        that runs in the same iteration as the definition. Being appended to a
-        list, returned, passed as an argument, or called from a nested function
+        created in. So a function is reported here -- and thus exempted -- only when
+        every reference to its name, anywhere in the enclosing scope, is a direct
+        call that runs in the same iteration as the definition. Being appended to a
+        list, returned, passed as an argument, or called from another function
         all let the function escape, and keep the warning.
         """
         body = getattr(loop_node, "body", None)
@@ -3062,44 +3156,60 @@ class BugBearVisitor(ast.NodeVisitor):
         # `async def` builds a coroutine and calling a generator function builds
         # a generator: both defer the body, so the free variables are read after
         # the loop has moved on. A decorator may stash the original as well.
-        candidates: dict[str, list[ast.FunctionDef]] = {}
-        for statement in _statements_through_with(body):
-            if (
-                isinstance(statement, ast.FunctionDef)
-                and not statement.decorator_list
-                and not _defines_a_generator(statement)
-            ):
-                candidates.setdefault(statement.name, []).append(statement)
+        candidates: dict[str, list[tuple[ast.FunctionDef, list[ast.stmt]]]] = {}
+        for block in _blocks_in_scope(body):
+            for statement in _statements_through_with(block):
+                if (
+                    isinstance(statement, ast.FunctionDef)
+                    and not statement.decorator_list
+                    and not _defines_a_generator(statement)
+                ):
+                    candidates.setdefault(statement.name, []).append((statement, block))
         if not candidates:
             return set()
 
         parents, names_used, called_names = self._scope_reference_index(loop_node)
 
-        # the `else` suite of a loop runs once the loop is over, so a call there
-        # cannot be the call that keeps the function inside its iteration
-        in_body = set()
-        for statement in body:
-            for node in ast.walk(statement):
-                in_body.add(id(node))
-
-        safe: set[str] = set()
-        for name, definitions in candidates.items():
+        safe: set[ast.FunctionDef] = set()
+        for name, found in candidates.items():
             # matching a reference by its identifier alone is only sound while
-            # the name has exactly one binding in this scope
-            if len(definitions) != 1 or _is_rebound(name, names_used, parents):
+            # nothing but these definitions binds the name in this scope
+            if _is_rebound(name, names_used, parents):
                 continue
-            definition = definitions[0]
+            definitions = [definition for definition, _ in found]
+            # A call outside the block of the definition can run in an iteration
+            # that skips it or, in the `else` suite of the loop, once the loop is
+            # over, so it doesn't keep the function inside its iteration.
+            in_blocks = [
+                {id(node) for statement in block for node in ast.walk(statement)}
+                for _, block in found
+            ]
+            # a recursive call only runs during another call
+            references = [
+                reference
+                for reference in names_used.get(name, ())
+                if not self._is_recursive_call(
+                    reference, definitions, parents, called_names
+                )
+            ]
             # a definition nothing refers to still leaves its name bound after
             # the loop, so it can be called later with the last iteration's
             # values -- exactly the bug, so it stays reported
-            references = names_used.get(name, ())
             if references and all(
-                self._is_call_within_the_iteration(
-                    reference, definition, loop_node, parents, called_names, in_body
+                any(
+                    self._is_call_within_the_iteration(
+                        reference,
+                        definition,
+                        loop_node,
+                        parents,
+                        called_names,
+                        in_block,
+                    )
+                    for definition, in_block in zip(definitions, in_blocks, strict=True)
                 )
                 for reference in references
             ):
-                safe.add(name)
+                safe.update(definitions)
         return safe
 
     def _scope_reference_index(
@@ -3136,6 +3246,28 @@ class BugBearVisitor(ast.NodeVisitor):
         self._b023_scopes[id(scope)] = index
         return index
 
+    @staticmethod
+    def _is_recursive_call(
+        reference: ast.Name,
+        definitions: list[ast.FunctionDef],
+        parents: dict[int, ast.AST],
+        called_names: set[int],
+    ) -> bool:
+        """Is this reference a call in the body of one of the definitions?"""
+        child: ast.AST = reference
+        node = parents.get(id(reference))
+        while node is not None and not isinstance(
+            node, (*FUNCTION_NODES, ast.GeneratorExp)
+        ):
+            child, node = node, parents.get(id(node))
+        return (
+            id(reference) in called_names
+            and isinstance(node, ast.FunctionDef)
+            and node in definitions
+            # a default is evaluated when the function is defined
+            and child in node.body
+        )
+
     def _is_call_within_the_iteration(
         self,
         reference: ast.Name,
@@ -3143,10 +3275,10 @@ class BugBearVisitor(ast.NodeVisitor):
         loop_node: ast.AST,
         parents: dict[int, ast.AST],
         called_names: set[int],
-        in_body: set[int],
+        in_block: set[int],
     ) -> bool:
         """Is this reference a call that runs in the iteration that defined it?"""
-        if id(reference) not in in_body:
+        if id(reference) not in in_block:
             return False
         if not isinstance(reference.ctx, ast.Load):
             return False
@@ -3299,28 +3431,52 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return False
 
-        # Rebinding the name to a new container makes it reusable, whatever
-        # the container is built from, e.g. `group = tuple(map(f, group))`.
-        # Calls such as `iter(group)` or `map(f, group)` are not included: they
-        # may still wrap the original generator.
-        value = node.value
-        if not any(isinstance(t, ast.Name) and t.id == group_name for t in targets):
+        return (
+            node.value is not None
+            and any(isinstance(t, ast.Name) and t.id == group_name for t in targets)
+            and not self._may_hold_b031_group(node.value, group_name)
+        )
+
+    def _may_hold_b031_group(self, value: ast.expr, group_name: str) -> bool:
+        """Whether the result of ``value`` may be, contain or wrap the group.
+
+        A new container doesn't, whatever it is built from, as in
+        ``tuple(map(f, group))``, and neither does a part of one, as in
+        ``list(group)[:5]``. Calls such as ``iter(group)`` or ``map(f, group)``
+        may still wrap the original generator.
+        """
+        if isinstance(value, EAGER_COMPREHENSION_NODES):
             return False
-        if isinstance(value, (ast.ListComp, ast.SetComp, ast.DictComp)):
-            return True
         if isinstance(value, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
             # `[*group]` is a copy, but `[group]` holds the original generator.
-            return not any(
+            return any(
                 isinstance(child, ast.Name) and child.id == group_name
                 for child in ast.iter_child_nodes(value)
             )
-        return (
+        if (
             isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
             and value.func.id in {"list", "tuple", "set", "frozenset", "dict", "sorted"}
             # A parameter or module binding of that name need not build a container.
             and self._bare_name_is_from("builtins", value.func.id, module_level=True)
             and not self._is_locally_shadowed("builtins", value.func.id, value.func.id)
+        ):
+            return False
+        # The result of these is one of the parts, or built from them.
+        parts: list[ast.expr] | None = None
+        if isinstance(value, ast.Subscript):
+            parts = [value.value]
+        elif isinstance(value, ast.BinOp):
+            parts = [value.left, value.right]
+        elif isinstance(value, ast.BoolOp):
+            parts = value.values
+        elif isinstance(value, ast.IfExp):
+            parts = [value.body, value.orelse]
+        if parts is not None:
+            return any(self._may_hold_b031_group(part, group_name) for part in parts)
+        return any(
+            isinstance(child, ast.Name) and child.id == group_name
+            for child in ast.walk(value)
         )
 
     def _check_b031_group_usages(
@@ -3914,7 +4070,7 @@ class BugBearVisitor(ast.NodeVisitor):
         return False
 
     def _b040_use_current_exception(self) -> None:
-        if self.b040_caught_exception is None:
+        if not self.b040_caught_exceptions:
             return
         # A nested bare except leaves the outer name in scope, but a bare
         # raise or logger.exception() refers to the innermost exception.
@@ -3922,19 +4078,26 @@ class BugBearVisitor(ast.NodeVisitor):
             for node in reversed(context.stack):
                 if isinstance(node, ast.ExceptHandler):
                     if node.name is not None:
-                        self.b040_caught_exception = None
+                        self._b040_use_exceptions({node.name})
                     return
 
-    def check_for_b040_add_note(self, node: ast.Attribute) -> bool:
+    def _b040_use_exceptions(self, names: set[str]) -> None:
+        self.b040_caught_exceptions = {
+            name: exception
+            for name, exception in self.b040_caught_exceptions.items()
+            if name not in names
+        }
+
+    def check_for_b040_add_note(self, node: ast.Attribute) -> str | None:
+        """Name of the caught exception that `node` adds a note to, if it does."""
         if (
             node.attr == "add_note"
             and isinstance(node.value, ast.Name)
-            and self.b040_caught_exception
-            and node.value.id == self.b040_caught_exception.name
+            and node.value.id in self.b040_caught_exceptions
         ):
-            self.b040_caught_exception.has_note = True
-            return True
-        return False
+            self.b040_caught_exceptions[node.value.id].has_note = True
+            return node.value.id
+        return None
 
     def check_for_b040_usage(
         self, node: ast.expr | list[ast.expr] | list[ast.keyword] | None
@@ -3948,13 +4111,12 @@ class BugBearVisitor(ast.NodeVisitor):
             else:
                 yield from ast.walk(node)
 
-        if not self.b040_caught_exception or node is None:
+        if not self.b040_caught_exceptions or node is None:
             return
 
-        for n in superwalk(node):
-            if isinstance(n, ast.Name) and n.id == self.b040_caught_exception.name:
-                self.b040_caught_exception = None
-                break
+        self._b040_use_exceptions(
+            {n.id for n in superwalk(node) if isinstance(n, ast.Name)}
+        )
 
     def _get_assigned_names(
         self, loop_node: ast.For | ast.AsyncFor | ast.While

@@ -280,6 +280,152 @@ for _ in range(10):
     iterated_later()
 
 
+# Calling the function now doesn't run the generator it returns (#844).
+def saved_generators(rates, values):
+    batches = []
+    filtered = {}
+    for rate in rates:
+
+        def convert(values):
+            return (rate * x for x in values)  # B023: 20, "rate"
+
+        batches.append(convert(values))
+
+        def inner_loop():
+            return (rate * x for x in values)  # B023: 20, "rate"
+
+        for _ in values:
+            batches.append(inner_loop())
+            break  # only leaves the inner loop
+
+        def above_rate():
+            return (x for x in values if x > rate)  # B023: 45, "rate"
+
+        batches.append(list(above_rate()))
+        filtered[rate] = above_rate()
+        if rate > 0:
+            continue
+        else:
+            break
+
+    return batches, filtered
+
+
+def eager_or_bound_generators(rates, values):
+    batches = []
+    for rate in rates:
+
+        def consumed():
+            return (rate * x for x in values)
+
+        batches.append(list(consumed()))
+        batches.extend(consumed())
+        batches[:] = consumed()
+
+        def bound(rate=rate):
+            return (rate * x for x in values)
+
+        batches.append(bound())
+
+        # The first iterable is evaluated when the generator is created.
+        def first_iterable():
+            return (x for x in range(rate))
+
+        batches.append(first_iterable())
+
+    return batches
+
+
+# These loops cannot rebind their variables after the generator is saved.
+def stop_after_saving(rates, values, done):
+    batches = []
+    for rate in rates:
+
+        def before_break():
+            return (x * rate for x in values)
+
+        batches.append(before_break())
+        break
+
+    for factor in rates:
+
+        def before_either_exit():
+            return (x * factor for x in values)
+
+        if factor < 0:
+            batches.append(before_either_exit())
+            break
+        if factor == 0:
+            batches.append(before_either_exit())
+            return batches
+
+        batches.append(before_either_exit())
+        if done:
+            break
+        else:
+            return batches
+
+    for limit in rates:
+
+        def before_return():
+            return (x * limit for x in values)
+
+        batches.append(before_return())
+        return batches
+
+
+# Both containers are read before the next iteration rebinds the variable.
+def read_in_the_same_iteration(rates, values):
+    totals = []
+    for rate in rates:
+        row = []
+        by_rate = {}
+
+        def convert():
+            return (rate * x for x in values)
+
+        row.append(convert())
+        by_rate[rate] = convert()
+        totals.append([sum(batch) for batch in row])
+        totals.append(sum(by_rate[rate]))
+    return totals
+
+
+# The loop still ends when the store isn't right above the exit.
+def exit_further_down(rates, values):
+    first, second = [], []
+    for rate in rates:
+
+        def convert():
+            return (rate * x for x in values)
+
+        first.append(convert())
+        if values:
+            second.append(convert())
+        print("done")
+        break
+    return first, second
+
+
+def continue_between_stores(rates, values):
+    out = []
+    for rate in rates:
+
+        def before_continue():
+            # The generator's target doesn't rebind the outer container.
+            return (rate * out for out in values)  # B023: 20, "rate"
+
+        def after_continue():
+            return (rate * x for x in values)
+
+        out.append(before_continue())
+        if not rate:
+            continue
+        out.append(after_continue())
+        break
+    return out
+
+
 # still an error: a call above the `def` invokes the binding the previous
 # iteration left behind
 for _ in range(10):
@@ -732,3 +878,152 @@ def names_bound_by_statements_in_the_function(values):
                 binds_in_a_nested_function,
             ]
         )
+
+
+# OK because every call is in the block of the definition and runs after it
+def called_in_the_block_of_the_definition(rows, columns, handlers):
+    for row in rows:
+        if row:
+
+            def in_if():
+                return row
+
+            print(in_if())
+        else:
+
+            def in_if():
+                return [row]
+
+            print(in_if())
+
+        try:
+
+            def in_try():
+                return row
+
+            in_try()
+        except ValueError as e:
+
+            def in_except(message):
+                print(message, row)
+
+            in_except(str(e))
+        finally:
+
+            def in_finally():
+                print(row)
+
+            in_finally()
+
+        match row:
+            case [_]:
+
+                def in_case():
+                    return row
+
+                in_case()
+
+        for column in columns:
+
+            def in_inner_loop():
+                return row, column
+
+            while in_inner_loop():
+                print([in_inner_loop() for _ in range(2)])
+
+        # a second definition doesn't change that both are only called here
+        def redefined():
+            return row
+
+        if row:
+
+            def redefined():
+                return -row
+
+        redefined()
+
+
+# still errors: the call can reach a function that an earlier iteration defined
+def called_outside_the_block_of_the_definition(rows, columns, handlers):
+    for row in rows:
+        if row:
+
+            def called_after_if():
+                return row  # B023: 23, "row"
+
+        called_after_if()
+
+        try:
+
+            def called_in_except():
+                return row  # B023: 23, "row"
+
+            print(row)
+        except ValueError:
+            called_in_except()
+
+        for column in columns:
+
+            def called_after_inner_loop():
+                return row, column  # B023: 23, "row"  # B023: 28, "column"
+
+        called_after_inner_loop()
+
+        if row:
+
+            def escapes_from_if():
+                return row  # B023: 23, "row"
+
+            handlers.append(escapes_from_if)
+
+        for column in columns:
+
+            def called_in_inner_else():
+                return row, column  # B023: 23, "row"  # B023: 28, "column"
+
+        else:
+            called_in_inner_else()
+
+
+# OK because a recursive call only runs during a call in the loop body
+def recursive_functions(trees, handlers):
+    for tree in trees:
+
+        def walk(node):
+            print(node, tree)
+            for child in node.children:
+                walk(child)
+            return [walk(child) for child in node.children]
+
+        walk(tree.root)
+
+        # still errors: the function escapes, is never called in the loop body,
+        # or a recursive call can run later
+        def escapes(node):
+            escapes(node.parent)
+            return tree  # B023: 19, "tree"
+
+        escapes(tree.root)
+        handlers.append(escapes)
+
+        def only_calls_itself(node):
+            only_calls_itself(node.parent)
+            return tree  # B023: 19, "tree"
+
+        def recursive_later(node):
+            handlers.append(lambda: recursive_later(node.parent))
+            return tree  # B023: 19, "tree"
+
+        recursive_later(tree.root)
+
+        def recursive_generator(node):
+            print(tree)  # B023: 18, "tree"
+            return (recursive_generator(child) for child in node.children)
+
+        recursive_generator(tree.root)
+
+        # the default calls the function of the previous iteration
+        def called_in_default(node=called_in_default(None)):  # B008: 35
+            return tree  # B023: 19, "tree"
+
+        called_in_default()
