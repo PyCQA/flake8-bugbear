@@ -1801,17 +1801,24 @@ class BugBearVisitor(ast.NodeVisitor):
         if isinstance(node.func, ast.Attribute):
             self.check_for_b005(node)
             is_b040_add_note = self.check_for_b040_add_note(node.func)
-        elif isinstance(node.func, ast.Name):
-            # Check for getattr/setattr/delattr with constant attribute names
+        # Check for getattr/setattr/delattr with constant attribute names,
+        # including ``builtins.getattr`` and import aliases of those builtins.
+        attr_func = self._call_from_module(
+            node.func,
+            "builtins",
+            {"getattr", "hasattr", "setattr", "delattr"},
+            unbound=True,
+        )
+        if attr_func is not None:
             with suppress(AttributeError, IndexError):
                 if (
-                    node.func.id in ("getattr", "hasattr")
+                    attr_func in ("getattr", "hasattr")
                     and isinstance(node.args[1], ast.Constant)
                     and node.args[1].value == "__call__"
                 ):
                     self.add_error("B004", node)
                 if (
-                    node.func.id == "getattr"
+                    attr_func == "getattr"
                     and len(node.args) == 2
                     and _is_identifier(node.args[1])
                     and isinstance(node.args[1], ast.Constant)
@@ -1822,8 +1829,8 @@ class BugBearVisitor(ast.NodeVisitor):
                     self.add_error("B009", node)
                 elif (
                     (
-                        (node.func.id == "setattr" and len(node.args) == 3)
-                        or (node.func.id == "delattr" and len(node.args) == 2)
+                        (attr_func == "setattr" and len(node.args) == 3)
+                        or (attr_func == "delattr" and len(node.args) == 2)
                     )
                     # Assignment and del can only replace a standalone call.
                     and isinstance(self.node_stack[-2], ast.Expr)
@@ -1837,7 +1844,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     and node.args[1].value != "__debug__"
                 ):
                     self.add_error(
-                        "B010" if node.func.id == "setattr" else "B043", node
+                        "B010" if attr_func == "setattr" else "B043", node
                     )
 
         self.check_for_b017_call(node)

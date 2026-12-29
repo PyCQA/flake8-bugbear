@@ -891,6 +891,10 @@ UNRELEASED
 
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
+* B004, B009, B010, B043: recognize ``getattr``, ``hasattr``, ``setattr``
+  and ``delattr`` under another name, such as ``builtins.getattr`` or
+  ``from builtins import getattr as get``. A local function of the same
+  name is left alone.
 
 26.12.29
 ~~~~~~~~
