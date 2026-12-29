@@ -890,12 +890,22 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: report loop variables read by a generator expression when the
+  function returning it is called inside the loop and the generator is
+  saved in a container (#844).
+* B046: flag a shared mutable buffer in calls such as
+  ``dict.fromkeys(keys, bytearray())``.
+* B023: don't report a function defined in an ``if``, ``try``, ``match`` or
+  nested loop inside the loop if it is only called there, or one whose other
+  calls are recursive.
+* B040: count uses of an exception, and notes added to it, in the handlers of a
+  ``try`` nested in its ``except`` block, such as ``raise other from exc``.
+* B031: don't report a group whose name is rebound to a part of a new container, as in
+  ``group = list(group)[:5]``, or to a value that has nothing to do with the group
 * B018: don't report a tuple, list, set or dict directly in a ``try`` or ``with``
   block, such as ``os.fork, os.waitpid``, where it may be there only to see a lookup
   raise. It is still reported if it contains a call or a comparison, as in
   ``a == b, "message"`` with a forgotten ``assert``, or only constants.
-* B046: flag a shared mutable buffer in calls such as
-  ``dict.fromkeys(keys, bytearray())``.
 
 26.12.29
 ~~~~~~~~
