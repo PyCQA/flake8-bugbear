@@ -133,6 +133,25 @@ B018_ARITHMETIC_OPERATORS = (
 # away, which is what a bare `iter(x)` is usually for.
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
 B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
+# Everything a dict comprehension key can consist of without being computed anew
+# for each item, as long as its names aren't bound by the comprehension.
+B035_STATIC_NODES = (
+    ast.Attribute,
+    ast.BinOp,
+    ast.BoolOp,
+    ast.Constant,
+    ast.FormattedValue,
+    ast.JoinedStr,
+    ast.Name,
+    ast.Slice,
+    ast.Subscript,
+    ast.Tuple,
+    ast.UnaryOp,
+    ast.boolop,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+)
 B018_RAISING_BLOCKS = (
     ast.Try,
     ast.With,
@@ -3625,6 +3644,8 @@ class BugBearVisitor(ast.NodeVisitor):
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
+        if node.value is not None:
+            finder.visit(node.value)
         for gen in node.generators:
             yield from names_from_assignments(gen.target)
             finder.visit(gen.ifs)
@@ -3645,11 +3666,31 @@ class BugBearVisitor(ast.NodeVisitor):
         is_static, value = _literal_value(node.key)
         if is_static:
             self.add_error("B035", node.key, value)
-        elif isinstance(node.key, ast.Name):
-            if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
-                node
-            ):
-                self.add_error("B035", node.key, node.key.id)
+        elif all(isinstance(part, B035_STATIC_NODES) for part in ast.walk(node.key)):
+            own_names = set(self._get_dict_comp_loop_and_named_expr_var_names(node))
+            key_names = {n.id for n in ast.walk(node.key) if isinstance(n, ast.Name)}
+            if not key_names & own_names and not self._b035_key_may_change(node):
+                self.add_error("B035", node.key, ast.unparse(node.key))
+
+    def _b035_key_may_change(self, node: ast.DictComp) -> bool:
+        """Whether running the comprehension can change an attribute or item that
+        the key reads: it iterates over that object, like `reader` for the key
+        `reader.line_num`, or the object is part of a call."""
+        owners = {
+            ast.unparse(part.value)
+            for part in ast.walk(node.key)
+            if isinstance(part, (ast.Attribute, ast.Subscript))
+        }
+        for part in ast.walk(node) if owners else ():
+            if isinstance(part, ast.comprehension):
+                used: Iterable[ast.AST] = [part.iter]
+            elif isinstance(part, ast.Call):
+                used = ast.walk(part)
+            else:
+                continue
+            if any(isinstance(n, ast.expr) and ast.unparse(n) in owners for n in used):
+                return True
+        return False
 
     def _b040_use_current_exception(self) -> None:
         if self.b040_caught_exception is None:
