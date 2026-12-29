@@ -863,8 +863,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
-* B909: detect mutations while iterating over a container or a dictionary view
-  with ``reversed()`` (see #454).
+* B909: detect dictionary mutations while iterating over a dictionary or its
+  views with ``reversed()`` (see #454).
 
 26.12.28
 ~~~~~~~~
