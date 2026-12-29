@@ -916,6 +916,10 @@ UNRELEASED
   still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
+* B008: accept the built-in immutable calls through an import alias too, as in
+  ``import re as _re`` with ``_re.compile(...)`` or
+  ``from operator import itemgetter as ig`` with ``ig(1)``. Aliases were only
+  resolved for ``extend-immutable-calls``.
 
 26.12.30
 ~~~~~~~~
