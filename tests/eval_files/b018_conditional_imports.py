@@ -29,3 +29,19 @@ def other_scope():
 
 
 reversed(items)  # B018: 0, "Call"
+
+# Python 2 compatibility imports leave these as builtins on Python 3.
+try:
+    from itertools import izip as zip
+except ImportError:
+    pass
+
+zip(a, b, strict=True)  # B018: 0, "Call"
+_ = zip(a, b)  # B905: 4
+
+try:
+    from six.moves import enumerate
+except ImportError:
+    pass
+
+enumerate(items)  # B018: 0, "Call"

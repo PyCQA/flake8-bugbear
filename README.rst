@@ -871,8 +871,10 @@ UNRELEASED
 * B909: track live mutations per control-flow path so ``continue`` preserves
   mutations from enclosing blocks while unconditional exits after ``if``/``else``
   still clear them.
-* B018: recognize optional imports in module-level ``try`` blocks that
-  shadow a builtin, such as ``from helpers import map``.
+* B018, B905 and other checks using the shared lookup now recognize
+  optional imports in module-level ``try`` blocks that shadow a builtin,
+  such as ``from helpers import map``. Keep Python 2 compatibility imports
+  such as ``from itertools import izip as zip`` from hiding builtins.
 * B018: a parameter or method in another scope no longer hides a discarded
   call to a lazy builtin like ``map(print, items)``. A local parameter still
   takes precedence over an explicit import of the builtin.

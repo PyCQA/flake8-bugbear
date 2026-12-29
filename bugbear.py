@@ -61,6 +61,9 @@ B023_ITERTOOLS_FUNCTIONS = {
     "starmap",
     "takewhile",
 }
+# Python 2 compatibility imports like itertools.izip fail on Python 3,
+# and six.moves.zip is the builtin.
+PY2_BUILTIN_MODULES = {"future_builtins", "itertools", "six.moves"}
 ABC_ABSTRACT_DECORATORS = {
     "abstractclassmethod",
     "abstractmethod",
@@ -1206,6 +1209,7 @@ def _module_binding_is_from(
                 or (
                     isinstance(stmt, (ast.Try, ast.TryStar))
                     and isinstance(node, (ast.Import, ast.ImportFrom))
+                    and getattr(node, "module", None) not in PY2_BUILTIN_MODULES
                 )
             ) and _rebinds_elsewhere(node, local):
                 is_from = False
