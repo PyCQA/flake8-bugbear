@@ -5220,7 +5220,7 @@ class BugBearVisitor(ast.NodeVisitor):
             func = iterable.func
             if not (
                 isinstance(func, ast.Name)
-                and func.id in {"iter", "enumerate"}
+                and func.id in {"iter", "enumerate", "reversed"}
                 and self._b909_is_builtin(func)
             ):
                 # Keep the existing alias lookup for a single enumerate() call.
@@ -5239,6 +5239,14 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b909(self, node: ast.For) -> None:
         iterable, enumerated = self._b909_unwrap(node.iter)
+        # Removing or appending items is safe in a loop over `reversed(some_list)`,
+        # so only report what must be a dictionary there.
+        maybe_reversed_list = any(
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id == "reversed"
+            for call in ast.walk(node.iter)
+        )
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = None if enumerated else node.target
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
@@ -5259,6 +5267,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 # a value or a (key, value) pair, so `d[target] = ...` can add a key
                 target = None
             iterable = iterable.func.value
+            maybe_reversed_list = False
 
         if not isinstance(iterable, (ast.Name, ast.Attribute)):
             return
@@ -5298,7 +5307,8 @@ class BugBearVisitor(ast.NodeVisitor):
         )
         checker.visit(node.body)
         for mutation in checker.mutations | checker._live:
-            self.add_error("B909", mutation)
+            if not maybe_reversed_list or _removes_key(mutation, key):
+                self.add_error("B909", mutation)
 
     def check_for_b910(self, node: ast.Call) -> None:
         if (
@@ -5328,6 +5338,24 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ) and not _has_explicit_strict(node):
             self.add_error("B911", node)
+
+
+def _removes_key(node: ast.stmt | ast.Call, key: str | None) -> bool:
+    """Whether `node` is `del x[key]` or `x.pop(key)`."""
+    if key is None:
+        return False
+    if isinstance(node, ast.Delete):
+        return any(
+            isinstance(target, ast.Subscript) and _to_name_str(target.slice) == key
+            for target in node.targets
+        )
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "pop"
+        and bool(node.args)
+        and _to_name_str(node.args[0]) == key
+    )
 
 
 def _lru_cache_disabled(node: ast.Call) -> bool:

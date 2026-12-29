@@ -911,6 +911,8 @@ UNRELEASED
   optional imports in module-level ``try`` blocks that shadow a builtin,
   such as ``from helpers import map``. Keep Python 2 compatibility imports
   such as ``from itertools import izip as zip`` from hiding builtins.
+* B909: detect dictionary mutations while iterating over a dictionary or its
+  views with ``reversed()`` (see #454).
 
 26.12.28
 ~~~~~~~~
