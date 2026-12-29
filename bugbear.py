@@ -207,6 +207,29 @@ def _defines_a_generator(function_node: ast.FunctionDef) -> bool:
     return False
 
 
+def _before_loop_exit(body: list[ast.stmt]) -> Iterator[ast.AST]:
+    """Nodes that can only run in the last iteration of this loop."""
+    exits = _always_leaves(body)
+    for stmt in reversed(body):
+        if exits:
+            # A continue can take earlier stores into another iteration.
+            nodes = list(ast.walk(stmt))
+            if not any(isinstance(node, ast.Continue) for node in nodes):
+                yield from nodes
+                continue
+            exits = False
+        # A break in a nested loop doesn't end this one.
+        if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, *FUNCTION_NODES)):
+            continue
+        for block in (
+            stmt,
+            *getattr(stmt, "handlers", ()),
+            *getattr(stmt, "cases", ()),
+        ):
+            for name in ("body", "orelse", "finalbody"):
+                yield from _before_loop_exit(getattr(block, name, []))
+
+
 def _is_rebound(
     name: str, names_used: dict[str, list[ast.Name]], parents: dict[int, ast.AST]
 ) -> bool:
@@ -2913,6 +2936,16 @@ class BugBearVisitor(ast.NodeVisitor):
                     for statement in children_in_scope(loop_node)
                 ):
                     late_names.clear()
+            elif is_safe and isinstance(node, ast.FunctionDef):
+                # The call runs now, but a generator it returns can be saved
+                # for later. Only look at returns in the function's own scope.
+                for stmt in scope_nodes:
+                    if isinstance(stmt, ast.Return) and isinstance(
+                        stmt.value, ast.GeneratorExp
+                    ):
+                        late_names.update(self._names_looked_up_later(stmt.value))
+                if late_names and not self._saves_call_result(loop_node, node.name):
+                    late_names.clear()
             if not is_safe or late_names:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 shadowed = _names_shadowed_in_nested_functions(body)
@@ -2951,6 +2984,43 @@ class BugBearVisitor(ast.NodeVisitor):
         for err in sorted(suspicious_variables, key=lambda n: n.id):
             if err.id in reassigned_in_loop:
                 self.add_error("B023", err, err.id)
+
+    def _saves_call_result(self, loop_node: ast.AST, name: str) -> bool:
+        """Is the result of a direct call saved in a container?"""
+        body = getattr(loop_node, "body", [])
+        before_exit = set(_before_loop_exit(body))
+        # A container made in the loop may be read in the same iteration.
+        made_in_loop = {bound for stmt in body for bound in _module_bound_names(stmt)}
+        parents, names_used, _ = self._scope_reference_index(loop_node)
+        for reference in names_used[name]:
+            # _immediately_called_functions established that every use is a call.
+            call = parents[id(reference)]
+            parent = parents[id(call)]
+            if parent in before_exit:
+                continue
+            if (
+                isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Attribute)
+                and parent.func.attr in {"add", "append", "appendleft", "insert"}
+                and parent.args[-1] is call
+            ):
+                container = parent.func.value
+            else:
+                if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+                    target = parent.targets[0]
+                elif isinstance(parent, ast.AnnAssign) and parent.value is call:
+                    target = parent.target
+                else:
+                    continue
+                # Slice assignment consumes the iterator.
+                if not isinstance(target, ast.Subscript) or isinstance(
+                    target.slice, ast.Slice
+                ):
+                    continue
+                container = target.value
+            if not isinstance(container, ast.Name) or container.id not in made_in_loop:
+                return True
+        return False
 
     def _names_looked_up_later(self, node: ast.expr) -> Iterator[ast.Name]:
         """Names in `node` that are only looked up when its value is read.

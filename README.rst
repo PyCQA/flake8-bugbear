@@ -889,6 +889,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: report loop variables read by a generator expression when the
+  function returning it is called inside the loop and the generator is
+  saved in a container (#844).
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
 

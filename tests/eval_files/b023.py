@@ -280,6 +280,152 @@ for _ in range(10):
     iterated_later()
 
 
+# Calling the function now doesn't run the generator it returns (#844).
+def saved_generators(rates, values):
+    batches = []
+    filtered = {}
+    for rate in rates:
+
+        def convert(values):
+            return (rate * x for x in values)  # B023: 20, "rate"
+
+        batches.append(convert(values))
+
+        def inner_loop():
+            return (rate * x for x in values)  # B023: 20, "rate"
+
+        for _ in values:
+            batches.append(inner_loop())
+            break  # only leaves the inner loop
+
+        def above_rate():
+            return (x for x in values if x > rate)  # B023: 45, "rate"
+
+        batches.append(list(above_rate()))
+        filtered[rate] = above_rate()
+        if rate > 0:
+            continue
+        else:
+            break
+
+    return batches, filtered
+
+
+def eager_or_bound_generators(rates, values):
+    batches = []
+    for rate in rates:
+
+        def consumed():
+            return (rate * x for x in values)
+
+        batches.append(list(consumed()))
+        batches.extend(consumed())
+        batches[:] = consumed()
+
+        def bound(rate=rate):
+            return (rate * x for x in values)
+
+        batches.append(bound())
+
+        # The first iterable is evaluated when the generator is created.
+        def first_iterable():
+            return (x for x in range(rate))
+
+        batches.append(first_iterable())
+
+    return batches
+
+
+# These loops cannot rebind their variables after the generator is saved.
+def stop_after_saving(rates, values, done):
+    batches = []
+    for rate in rates:
+
+        def before_break():
+            return (x * rate for x in values)
+
+        batches.append(before_break())
+        break
+
+    for factor in rates:
+
+        def before_either_exit():
+            return (x * factor for x in values)
+
+        if factor < 0:
+            batches.append(before_either_exit())
+            break
+        if factor == 0:
+            batches.append(before_either_exit())
+            return batches
+
+        batches.append(before_either_exit())
+        if done:
+            break
+        else:
+            return batches
+
+    for limit in rates:
+
+        def before_return():
+            return (x * limit for x in values)
+
+        batches.append(before_return())
+        return batches
+
+
+# Both containers are read before the next iteration rebinds the variable.
+def read_in_the_same_iteration(rates, values):
+    totals = []
+    for rate in rates:
+        row = []
+        by_rate = {}
+
+        def convert():
+            return (rate * x for x in values)
+
+        row.append(convert())
+        by_rate[rate] = convert()
+        totals.append([sum(batch) for batch in row])
+        totals.append(sum(by_rate[rate]))
+    return totals
+
+
+# The loop still ends when the store isn't right above the exit.
+def exit_further_down(rates, values):
+    first, second = [], []
+    for rate in rates:
+
+        def convert():
+            return (rate * x for x in values)
+
+        first.append(convert())
+        if values:
+            second.append(convert())
+        print("done")
+        break
+    return first, second
+
+
+def continue_between_stores(rates, values):
+    out = []
+    for rate in rates:
+
+        def before_continue():
+            # The generator's target doesn't rebind the outer container.
+            return (rate * out for out in values)  # B023: 20, "rate"
+
+        def after_continue():
+            return (rate * x for x in values)
+
+        out.append(before_continue())
+        if not rate:
+            continue
+        out.append(after_continue())
+        break
+    return out
+
+
 # still an error: a call above the `def` invokes the binding the previous
 # iteration left behind
 for _ in range(10):
