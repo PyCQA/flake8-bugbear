@@ -196,6 +196,97 @@ except ValueError as exc:
     except:  # B001: 4
         raise RuntimeError("recovery failed") from exc
 
+# The same goes for a nested handler with another name, or without one.
+try:
+    load()
+except ValueError as exc:
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError:
+        raise exc
+
+try:
+    load()
+except ValueError as exc:
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError as other:
+        raise other from exc
+
+try:
+    load()
+except ValueError as exc:
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError as other:
+        try:
+            recover()
+        except KeyError:
+            print(exc)
+        raise other
+
+try:
+    load()
+except ValueError as exc:
+    try:
+        recover()
+    except OSError as other:
+        exc.add_note(f"recovery failed: {other}")
+    raise
+
+# A bare raise there still refers to the exception of the nested handler.
+try:
+    load()
+except ValueError as exc:  # B040: 0
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError:
+        raise
+
+try:
+    load()
+except ValueError as exc:  # B040: 0
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError as other:
+        raise
+
+# The name refers to the exception of the nested handler.
+try:
+    load()
+except ValueError as exc:  # B040: 0
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError as exc:
+        raise RuntimeError("recovery failed") from exc
+
+# The note is added in the nested handler, but the exception is not used.
+try:
+    load()
+except ValueError as exc:  # B040: 0
+    try:
+        recover()
+    except OSError as other:
+        exc.add_note(f"recovery failed: {other} after {str(exc)}")
+
+# Each exception is used by the note that is added to the other one.
+try:
+    load()
+except ValueError as exc:
+    exc.add_note("loading failed")
+    try:
+        recover()
+    except OSError as other:
+        other.add_note("recovery failed")
+        exc.add_note(str(other))
+        other.add_note(str(exc))
+
 # questionable if this should error
 try:
     ...
