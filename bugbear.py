@@ -23,7 +23,7 @@ import pycodestyle  # type: ignore
 from attrs import define, field
 from flake8.exceptions import PluginExecutionFailed
 
-__version__ = "26.12.27"
+__version__ = "26.12.28"
 
 LOG = logging.getLogger("flake8.bugbear")
 CONTEXTFUL_NODES = (
@@ -3087,7 +3087,10 @@ class BugBearVisitor(ast.NodeVisitor):
                         has_abstract_method = True
                         abstract_names.add(child.name)
                 continue
-            has_method = True
+            # `__subclasshook__` is how an ABC without abstract methods answers
+            # isinstance() checks, and it must not be abstract itself
+            if stmt.name != "__subclasshook__":
+                has_method = True
 
             has_abstract_decorator = any(
                 map(is_abstract_decorator, stmt.decorator_list)
