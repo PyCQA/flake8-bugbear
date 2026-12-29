@@ -12,6 +12,16 @@ from collections.abc import Generator as Gen
 from types import coroutine
 from types import coroutine as coro
 
+import tornado.gen
+import twisted.internet.defer
+import twisted.internet.defer as tx_defer
+from tornado import gen
+from tornado.gen import coroutine as tornado_coroutine
+from twisted.internet import defer
+from twisted.internet import defer as d
+from twisted.internet.defer import inlineCallbacks
+from twisted.internet.defer import inlineCallbacks as inline
+
 
 def broken():
     if True:
@@ -225,3 +235,106 @@ def broken_shadowed_coroutine(coroutine):
         return ["x"]  # B901: 8
 
     return inner
+
+
+@defer.inlineCallbacks
+def not_broken_inline_callbacks(client):
+    yield client.connect()
+    return "result"
+
+
+@d.inlineCallbacks
+def not_broken_inline_callbacks_module_alias(client):
+    yield client.connect()
+    return "result"
+
+
+@tx_defer.inlineCallbacks
+def not_broken_inline_callbacks_dotted_alias(client):
+    yield client.connect()
+    return "result"
+
+
+@twisted.internet.defer.inlineCallbacks
+def not_broken_inline_callbacks_dotted(client):
+    yield client.connect()
+    return "result"
+
+
+@inlineCallbacks
+def not_broken_inline_callbacks_imported(client):
+    yield client.connect()
+    return "result"
+
+
+@functools.wraps(other)
+@inline
+def not_broken_inline_callbacks_alias(client):
+    yield client.connect()
+    return "result"
+
+
+@gen.coroutine
+def not_broken_tornado_coroutine(client):
+    yield client.connect()
+    return "result"
+
+
+@tornado.gen.coroutine
+def not_broken_tornado_coroutine_dotted(client):
+    yield client.connect()
+    return "result"
+
+
+@tornado_coroutine
+def not_broken_tornado_coroutine_alias(client):
+    yield client.connect()
+    return "result"
+
+
+class NotBrokenInlineCallbacksMethod:
+    @defer.inlineCallbacks
+    def fetch(self):
+        yield self.connect()
+        return "result"
+
+
+@defer.inlineCallbacks
+def broken_nested_in_inline_callbacks():
+    def inner():
+        yield 1
+        return ["x"]  # B901: 8
+
+    yield from inner()
+
+
+@defer.ensureDeferred
+def broken_other_defer_function():
+    yield 1
+    return ["x"]  # B901: 4
+
+
+@other.inlineCallbacks
+def broken_other_inline_callbacks():
+    yield 1
+    return ["x"]  # B901: 4
+
+
+@contextlib.contextmanager
+def broken_contextmanager():
+    yield 1
+    return ["x"]  # B901: 4
+
+
+def broken_shadowed_defer(defer, gen):
+    @defer.inlineCallbacks
+    def inner():
+        yield 1
+        return ["x"]  # B901: 8
+
+    @gen.coroutine
+    def inner2():
+        yield 1
+        return ["x"]  # B901: 8
+
+    return inner, inner2

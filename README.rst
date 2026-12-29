@@ -656,8 +656,9 @@ Users coming from Python 2 may expect the old behavior which might lead
 to bugs.  Use native ``async def`` coroutines or mark intentional
 ``return x`` usage with ``# noqa`` on the same line. ``return None`` is
 allowed, since it does the same as a ``return`` without a value. Functions
-decorated with ``@types.coroutine`` are allowed too, since the value they return
-is the result of awaiting them.
+decorated with ``@types.coroutine``, Twisted's ``@inlineCallbacks`` or Tornado's
+``@gen.coroutine`` are allowed too, since their callers get the returned value as
+the result.
 
 .. _B902:
 
@@ -900,6 +901,8 @@ UNRELEASED
   ``[(sum(group), len(list(group))) for _, group in groupby(items)]``. A comprehension
   in the body of a loop now counts as a nested loop, and one that uses the group's
   name for its own variable no longer counts as using the group.
+* B901: don't report functions decorated with Twisted's ``@inlineCallbacks`` or
+  Tornado's ``@gen.coroutine``, which pass the returned value on to the caller.
 
 26.12.28
 ~~~~~~~~
