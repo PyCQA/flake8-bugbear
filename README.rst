@@ -906,6 +906,9 @@ UNRELEASED
   block, such as ``os.fork, os.waitpid``, where it may be there only to see a lookup
   raise. It is still reported if it contains a call or a comparison, as in
   ``a == b, "message"`` with a forgotten ``assert``, or only constants.
+* B909: don't report an assignment to a literal key that the loop variable was just
+  compared with, as in ``if key == "a": d["a"] = 1`` in a loop over ``d``, since it
+  replaces the value of an existing key.
 
 26.12.29
 ~~~~~~~~
