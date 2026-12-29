@@ -323,7 +323,8 @@ long as what they evaluate right away doesn't call a function, like
 operators and ``@`` are left alone, since libraries overload them for their side
 effects, and so is an operation, a generator expression, a lambda with defaults or a
 function call directly in a ``try`` or ``with`` block, where it may be run only to see
-it raise.
+it raise. The same goes for a tuple, list, set or dict there, such as
+``os.fork, os.waitpid``, unless it contains a call or a comparison, or only constants.
 Note that dangling commas will cause things to be interpreted as useless tuples.
 For example, in the statement ``print(".."),`` is the same as ``(print(".."),)``
 which is an unassigned tuple. Simply remove the comma to clear the error.
@@ -632,8 +633,9 @@ so there ``@abstractmethod`` has to be the outer decorator.
 .. _B050:
 
 **B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
-``Union[int, int]``. ``X | Y`` is only checked in annotations, where it makes a union;
-elsewhere it is usually a set or flag operation. A repeated member is almost always a
+``Union[int, int]``. ``X | Y`` is only checked in annotations and type parameter
+bounds, where it makes a union; elsewhere it is usually a set or flag operation. A
+repeated member is almost always a
 typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
 Nested unions are flattened, so
 ``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
@@ -894,8 +896,6 @@ UNRELEASED
   saved in a container (#844).
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
-* B050: report duplicate union members containing ``...``, such as
-  ``tuple[int, ...] | tuple[int, ...]``.
 * B023: don't report a function defined in an ``if``, ``try``, ``match`` or
   nested loop inside the loop if it is only called there, or one whose other
   calls are recursive.
@@ -903,6 +903,17 @@ UNRELEASED
   ``try`` nested in its ``except`` block, such as ``raise other from exc``.
 * B031: don't report a group whose name is rebound to a part of a new container, as in
   ``group = list(group)[:5]``, or to a value that has nothing to do with the group
+* B018: don't report a tuple, list, set or dict directly in a ``try`` or ``with``
+  block, such as ``os.fork, os.waitpid``, where it may be there only to see a lookup
+  raise. It is still reported if it contains a call or a comparison, as in
+  ``a == b, "message"`` with a forgotten ``assert``, or only constants.
+* B909: don't report an assignment to a literal key that the loop variable was just
+  compared with, as in ``if key == "a": d["a"] = 1`` in a loop over ``d``, since it
+  replaces the value of an existing key.
+* B050: also check unions in type parameter bounds, such as
+  ``def f[T: int | int](): ...``.
+* B050: report duplicate union members containing ``...``, such as
+  ``tuple[int, ...] | tuple[int, ...]``.
 
 26.12.29
 ~~~~~~~~

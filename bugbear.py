@@ -137,6 +137,7 @@ B018_ARITHMETIC_OPERATORS = (
 # away, which is what a bare `iter(x)` is usually for.
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
 B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
+B018_DISPLAYS = (ast.List, ast.Set, ast.Dict, ast.Tuple)
 # Everything a dict comprehension key can consist of without being computed anew
 # for each item, as long as its names aren't bound by the comprehension.
 B035_STATIC_NODES = (
@@ -4442,17 +4443,26 @@ class BugBearVisitor(ast.NodeVisitor):
     def check_for_b018(self, node: ast.AST) -> None:
         if not isinstance(node, ast.Expr):
             return
+        # directly in a `try` or `with` block, an expression may be there only to
+        # see it raise
+        in_raising_block = bool(self.node_stack) and isinstance(
+            self.node_stack[-1], B018_RAISING_BLOCKS
+        )
         if (
-            isinstance(
-                node.value,
-                (
-                    ast.List,
-                    ast.Set,
-                    ast.Dict,
-                    ast.Tuple,
-                ),
-            )
-            or (
+            (
+                isinstance(node.value, B018_DISPLAYS)
+                # `os.fork, os.waitpid` in a `try` checks that both exist, but
+                # `f(),` is a call with a dangling comma, wherever it is
+                and not (
+                    in_raising_block
+                    and _is_useless_operation(node.value)
+                    and not _is_constant_display(node.value)
+                    # `a == b, "message"` is likely missing its `assert`
+                    and not any(
+                        isinstance(child, ast.Compare) for child in ast.walk(node.value)
+                    )
+                )
+            ) or (
                 isinstance(node.value, ast.Constant)
                 and (
                     isinstance(node.value.value, (int, float, complex, bytes, bool))
@@ -4509,10 +4519,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 # generator expression, which `iter()` is called on, the defaults
                 # of a lambda, and the arguments of a lazy builtin, which it checks
                 # right away: `(x for x in 1)`, `lambda x=1 / 0: x` or `zip(1)`
-                and not (
-                    self.node_stack
-                    and isinstance(self.node_stack[-1], B018_RAISING_BLOCKS)
-                )
+                and not in_raising_block
             )
         ):
             self.add_error("B018", node, node.value.__class__.__name__)
@@ -5000,7 +5007,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 seen.add(value)
 
     def _is_in_annotation(self, node: ast.expr) -> bool:
-        """Whether `node` is in an annotation, where ``|`` makes a union."""
+        """Whether `node` is in a type expression, where ``|`` makes a union."""
         if self._b050_annotation_nodes is None:
             roots: list[ast.expr] = []
             for parent in ast.walk(self.contexts[0].node):
@@ -5010,6 +5017,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     if annotation is not None:
                         roots.append(annotation)
+                # PEP 695 bounds and defaults are type expressions too:
+                # ``def f[T: int | int](): ...``.
+                for type_param in getattr(parent, "type_params", []):
+                    bound = getattr(type_param, "bound", None)
+                    if isinstance(bound, ast.expr):
+                        roots.append(bound)
+                    default = getattr(type_param, "default_value", None)
+                    if isinstance(default, ast.expr):
+                        roots.append(default)
                 # ``type X = int | int`` (3.12+) and ``X: TypeAlias = int | int``
                 # are type expressions too, even though the union is the value.
                 value = getattr(parent, "value", None)
@@ -5549,6 +5565,17 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
 
+        # a key that the body rebinds is no longer known to be in the iterable
+        if isinstance(target, ast.Name) and any(
+            target.id in _names_bound_in_scope(statement)
+            or any(
+                not isinstance(child, ast.Name) and _node_binds_local(child, target.id)
+                for child in ast.walk(statement)
+            )
+            for statement in node.body
+        ):
+            target = None
+
         # An unpacked key or a key stored in a subscript can be reused in
         # an index. Still check slices, method calls and deletions.
         checker = B909Checker(
@@ -5556,6 +5583,7 @@ class BugBearVisitor(ast.NodeVisitor):
             key,
             is_builtin=self._b909_is_builtin,
             check_subscript_assignments=check_subscript_assignments,
+            compare_key=isinstance(target, ast.Name),
         )
         checker.visit(node.body)
         for mutation in checker.mutations | checker._live:
@@ -5689,12 +5717,17 @@ class B909Checker(ast.NodeVisitor):
         *,
         is_builtin: Callable[[ast.Name], bool],
         check_subscript_assignments: bool = True,
+        compare_key: bool = False,
     ) -> None:
         self.name = name
         self.is_builtin = is_builtin
         # Assigning to an existing key doesn't change the dictionary's size.
         self.key = key
         self.check_subscript_assignments = check_subscript_assignments
+        # whether a comparison with the key shows that a literal is an existing key
+        self.compare_key = compare_key
+        # literals the key was found to be equal to in the current block
+        self._existing_keys: list[Any] = []
         # mutations that reach the next iteration, in source order
         self.mutations: dict[ast.stmt | ast.Call, None] = {}
         # mutations on a path that reaches the current statement
@@ -5776,10 +5809,33 @@ class B909Checker(ast.NodeVisitor):
                         self.key is None
                         or _to_name_str(assignment_target.slice) != self.key
                     )
+                    and not self._is_existing_key(assignment_target.slice)
                 ):
                     # report the statement once, however many targets it mutates
                     self._add_mutation(node)
                     return
+
+    def _is_existing_key(self, node: ast.expr) -> bool:
+        is_literal, value = _literal_value(node)
+        return is_literal and value in self._existing_keys
+
+    def _literals_equal_to_key(self, test: ast.expr) -> Iterator[Any]:
+        """The literals that the key equals if `test` is true."""
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            for value in test.values:
+                yield from self._literals_equal_to_key(value)
+        elif (
+            self.compare_key
+            and isinstance(test, ast.Compare)
+            and len(test.ops) == 1
+            and isinstance(test.ops[0], (ast.Eq, ast.Is))
+        ):
+            left, right = test.left, test.comparators[0]
+            for name, literal in ((left, right), (right, left)):
+                if isinstance(name, ast.Name) and name.id == self.key:
+                    is_literal, value = _literal_value(literal)
+                    if is_literal:
+                        yield value
 
     def _unpack_targets(self, target: ast.expr) -> Iterator[ast.expr]:
         if isinstance(target, (ast.Tuple, ast.List)):
@@ -5904,7 +5960,10 @@ class B909Checker(ast.NodeVisitor):
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
         before = dict(self._live)
+        existing_keys = self._existing_keys
+        self._existing_keys = [*existing_keys, *self._literals_equal_to_key(node.test)]
         self._visit_branch(node.body)
+        self._existing_keys = existing_keys
         after_body, self._live = self._live, before
         self._visit_branch(node.orelse)
         self._live = after_body | self._live
@@ -6156,6 +6215,17 @@ def _is_visit_function(node: ast.expr) -> bool:
     else:
         return False
     return "visit" in name.split("_")
+
+
+def _is_constant_display(node: ast.expr) -> bool:
+    """Whether a list, set, dict or tuple display only holds constants."""
+    return all(
+        isinstance(
+            child,
+            (*B018_DISPLAYS, ast.Constant, ast.UnaryOp, ast.unaryop, ast.expr_context),
+        )
+        for child in ast.walk(node)
+    )
 
 
 def _fits_str_find(node: ast.Call) -> bool:
