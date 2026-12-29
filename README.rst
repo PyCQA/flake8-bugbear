@@ -190,6 +190,8 @@ ahead of time.
 **B010**: Do not call ``setattr(x, 'attr', val)``, instead use normal
 property access: ``x.attr = val``. There is no additional safety in
 using ``setattr`` if you know the attribute name ahead of time.
+``setattr(x, '__debug__', val)`` is not reported, because
+``x.__debug__ = val`` is a syntax error.
 
 .. _B011:
 
@@ -260,8 +262,8 @@ More examples: `B014 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B015**: Pointless comparison. This comparison does nothing but
 waste CPU instructions. Either prepend ``assert`` or remove it.
 A ``<``, ``<=``, ``>``, ``>=``, ``in`` or ``not in`` comparison directly in
-the body of a ``try`` with an ``except`` is left alone, since it may be run
-only to see it raise.
+the body of a ``try`` with an ``except``, or of ``with contextlib.suppress(...)``,
+is left alone, since it may be run only to see it raise.
 
 .. code-block:: python
 
@@ -276,7 +278,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 .. _B016:
 
 **B016**: Cannot raise a literal, or a string literal formatted with ``%``,
-``.format()`` or ``.format_map()``. Did you intend to return it or raise an Exception?
+``.format()`` or ``.format_map()``, or extended with ``+``.
+Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -566,6 +569,8 @@ Exception classes are recognised by resolving builtin and same-module bases wher
 
 **B043**: Do not call ``delattr(x, 'attr')``, instead use ``del x.attr``.
 There is no additional safety in using ``delattr`` if you know the attribute name ahead of time.
+``delattr(x, '__debug__')`` is not reported, because ``del x.__debug__`` is a syntax error
+from Python 3.14.
 
 .. _B044:
 
@@ -619,6 +624,19 @@ when the class is defined. Put ``@abstractmethod`` last, directly above the ``de
 ``functools.cached_property`` isn't covered: it doesn't forward ``__isabstractmethod__``,
 so there ``@abstractmethod`` has to be the outer decorator.
 
+.. _B050:
+
+**B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
+``Union[int, int]``. ``X | Y`` is only checked in annotations, where it makes a union;
+elsewhere it is usually a set or flag operation. A repeated member is almost always a
+typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
+Nested unions are flattened, so
+``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
+are compared structurally, including subscripts such as ``list[int]``; calls are skipped,
+since repeating one may have side effects, and string annotations are not checked.
+``Optional[X]`` is not expanded into ``X | None``, so ``Optional[int] | int`` is not
+reported.
+
 
 Opinionated warnings
 ~~~~~~~~~~~~~~~~~~~~
@@ -662,8 +680,8 @@ data classes that only set attributes in an ``__init__`` method, and do
 nothing else. If the attributes should be mutable, define the attributes
 in ``__slots__`` to save per-instance memory and to prevent accidentally
 creating additional attributes on instances. Classes that inherit from another
-class, such as an exception or ``dict``, are not reported, since a namedtuple
-can't replace them.
+class, such as an exception or ``dict``, or that have a metaclass, are not
+reported, since a namedtuple can't replace them.
 
 .. _B904:
 
@@ -863,6 +881,18 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B024: don't report an abstract base class whose only method is
+  ``__subclasshook__``, such as rich's ``RichRenderable``. It is there for
+  ``isinstance()`` checks, and making the hook abstract would break subclasses.
+* B050: new check for duplicate types in a union, such as ``int | int | float``
+  or ``Union[int, int]`` (#371).
+* B010, B043: don't report ``setattr(x, "__debug__", val)`` and
+  ``delattr(x, "__debug__")``. ``x.__debug__ = val`` is a syntax error, and so
+  is ``del x.__debug__`` from Python 3.14.
+* B903: don't flag classes with a metaclass, as in ``class Connection(metaclass=Singleton)``.
+* B016: report raising a string built by concatenation, as in ``raise "bad value: " + value``.
+* B015: don't report an ordering or membership test directly in a
+  ``with contextlib.suppress(...)``, as in a ``try`` with an ``except``
 * B035: report static attributes, items and other expressions of outer names used
   as dict comprehension keys, such as ``self.name``
 
