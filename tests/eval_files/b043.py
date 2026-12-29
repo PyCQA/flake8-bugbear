@@ -9,3 +9,6 @@ delattr(obj, f"field_{index}")
 # Invalid usage
 delattr(obj, "name")  # B043: 0
 delattr(obj, r"raw_attr")  # B043: 0
+
+# `del obj.__debug__` is a syntax error from Python 3.14.
+delattr(obj, "__debug__")

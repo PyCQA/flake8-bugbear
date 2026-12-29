@@ -190,6 +190,8 @@ ahead of time.
 **B010**: Do not call ``setattr(x, 'attr', val)``, instead use normal
 property access: ``x.attr = val``. There is no additional safety in
 using ``setattr`` if you know the attribute name ahead of time.
+``setattr(x, '__debug__', val)`` is not reported, because
+``x.__debug__ = val`` is a syntax error.
 
 .. _B011:
 
@@ -566,6 +568,8 @@ Exception classes are recognised by resolving builtin and same-module bases wher
 
 **B043**: Do not call ``delattr(x, 'attr')``, instead use ``del x.attr``.
 There is no additional safety in using ``delattr`` if you know the attribute name ahead of time.
+``delattr(x, '__debug__')`` is not reported, because ``del x.__debug__`` is a syntax error
+from Python 3.14.
 
 .. _B044:
 
@@ -881,6 +885,9 @@ UNRELEASED
   ``isinstance()`` checks, and making the hook abstract would break subclasses.
 * B050: new check for duplicate types in a union, such as ``int | int | float``
   or ``Union[int, int]`` (#371).
+* B010, B043: don't report ``setattr(x, "__debug__", val)`` and
+  ``delattr(x, "__debug__")``. ``x.__debug__ = val`` is a syntax error, and so
+  is ``del x.__debug__`` from Python 3.14.
 
 26.12.28
 ~~~~~~~~

@@ -1744,6 +1744,9 @@ class BugBearVisitor(ast.NodeVisitor):
                     and isinstance(node.args[1].value, str)
                     and not iskeyword(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
+                    # `x.__debug__ = val` is a syntax error, and so is
+                    # `del x.__debug__` from Python 3.14.
+                    and node.args[1].value != "__debug__"
                 ):
                     self.add_error(
                         "B010" if node.func.id == "setattr" else "B043", node
