@@ -4869,7 +4869,7 @@ class BugBearVisitor(ast.NodeVisitor):
             func = iterable.func
             if not (
                 isinstance(func, ast.Name)
-                and func.id in {"iter", "enumerate"}
+                and func.id in {"iter", "enumerate", "reversed"}
                 and self._b909_is_builtin(func)
             ):
                 # Keep the existing alias lookup for a single enumerate() call.
