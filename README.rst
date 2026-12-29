@@ -278,7 +278,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 .. _B016:
 
 **B016**: Cannot raise a literal, or a string literal formatted with ``%``,
-``.format()`` or ``.format_map()``. Did you intend to return it or raise an Exception?
+``.format()`` or ``.format_map()``, or extended with ``+``.
+Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -889,6 +890,7 @@ UNRELEASED
   ``delattr(x, "__debug__")``. ``x.__debug__ = val`` is a syntax error, and so
   is ``del x.__debug__`` from Python 3.14.
 * B903: don't flag classes with a metaclass, as in ``class Connection(metaclass=Singleton)``.
+* B016: report raising a string built by concatenation, as in ``raise "bad value: " + value``.
 
 26.12.28
 ~~~~~~~~

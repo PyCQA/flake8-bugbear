@@ -33,6 +33,17 @@ raise "bad value: {}".format(value)  # B016: 0
 raise "bad value: {value}".format_map(data)  # B016: 0
 raise f"bad %s: {value}" % name  # B016: 0
 
+raise "bad value: " + value  # B016: 0
+raise "bad value: " + str(value) + "!"  # B016: 0
+raise f"bad {name}: " + value  # B016: 0
+raise "bad value: %s" % value + "!"  # B016: 0
+raise "bad value: {}".format(value) + "!"  # B016: 0
+
+raise ValueError("bad value: " + value)
+raise error + value
+raise error + "bad value"
+raise make_error("bad value") + value
+raise (ValueError,) + errors
 raise ValueError("bad value: %s" % value)
 raise ValueError("bad value: {}".format(value))
 raise ValueError("bad value: {value}".format_map(data))
