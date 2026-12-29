@@ -2413,11 +2413,13 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b016(self, node: ast.Raise) -> None:
         exc = node.exc
-        # A formatted string is still a string: `raise "bad %s" % x` and
-        # `raise "bad {}".format(x)`.
-        if isinstance(exc, ast.BinOp) and isinstance(exc.op, ast.Mod):
-            exc = exc.left if _is_string(exc.left) else None
-        elif (
+        # A formatted or concatenated string is still a string:
+        # `raise "bad %s" % x`, `raise "bad {}".format(x)` and `raise "bad " + x`.
+        is_operation = False
+        while isinstance(exc, ast.BinOp) and isinstance(exc.op, (ast.Add, ast.Mod)):
+            exc = exc.left
+            is_operation = True
+        if (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Attribute)
             and (
@@ -2431,6 +2433,8 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ):
             exc = exc.func.value if _is_string(exc.func.value) else None
+        elif is_operation and not _is_string(exc):
+            return
         if isinstance(
             exc,
             (ast.JoinedStr, ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict),
