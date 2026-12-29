@@ -891,6 +891,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B009, B010, B043: report non-ASCII attribute names such as
+  ``getattr(row, "नाम")`` when Python would preserve the name in
+  ``row.नाम``. Names that change under Unicode normalization are left alone.
 * B023: report loop variables read by a generator expression when the
   function returning it is called inside the loop and the generator is
   saved in a container (#844).

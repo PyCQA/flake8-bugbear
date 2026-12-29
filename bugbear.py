@@ -10,6 +10,7 @@ import re
 import symtable
 import sys
 import tokenize
+import unicodedata
 import warnings
 from argparse import Namespace
 from collections import defaultdict
@@ -492,14 +493,14 @@ class BugBearChecker:
         return False
 
 
-def _is_identifier(arg: ast.expr) -> bool:
-    # Return True if arg is a valid identifier, per
-    # https://docs.python.org/2/reference/lexical_analysis.html#identifiers
-
-    if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
-        return False
-
-    return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", arg.value) is not None
+def _is_identifier(name: str) -> bool:
+    # Python normalizes identifiers to NFKC, but getattr, setattr and delattr
+    # use the exact string. For example, obj.µ looks up "μ", not "µ".
+    return (
+        name.isidentifier()
+        and not iskeyword(name)
+        and unicodedata.is_normalized("NFKC", name)
+    )
 
 
 def _flatten_excepthandler(node: ast.expr | None) -> Iterator[ast.expr | None]:
@@ -1870,10 +1871,9 @@ class BugBearVisitor(ast.NodeVisitor):
                 if (
                     attr_func == "getattr"
                     and len(node.args) == 2
-                    and _is_identifier(node.args[1])
                     and isinstance(node.args[1], ast.Constant)
                     and isinstance(node.args[1].value, str)
-                    and not iskeyword(node.args[1].value)
+                    and _is_identifier(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
                 ):
                     self.add_error("B009", node)
@@ -1884,10 +1884,9 @@ class BugBearVisitor(ast.NodeVisitor):
                     )
                     # Assignment and del can only replace a standalone call.
                     and isinstance(self.node_stack[-2], ast.Expr)
-                    and _is_identifier(node.args[1])
                     and isinstance(node.args[1], ast.Constant)
                     and isinstance(node.args[1].value, str)
-                    and not iskeyword(node.args[1].value)
+                    and _is_identifier(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
                     # `x.__debug__ = val` is a syntax error, and so is
                     # `del x.__debug__` from Python 3.14.
