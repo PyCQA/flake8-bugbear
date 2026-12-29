@@ -5274,7 +5274,10 @@ class BugBearVisitor(ast.NodeVisitor):
             isinstance(value, ast.Call)
             and (
                 self._call_from_module(
-                    value.func, "builtins", {"dict", "list", "set"}, unbound=True
+                    value.func,
+                    "builtins",
+                    {"bytearray", "dict", "list", "set"},
+                    unbound=True,
                 )
                 or self._call_from_module(
                     value.func,
