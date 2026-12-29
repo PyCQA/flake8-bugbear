@@ -878,3 +878,152 @@ def names_bound_by_statements_in_the_function(values):
                 binds_in_a_nested_function,
             ]
         )
+
+
+# OK because every call is in the block of the definition and runs after it
+def called_in_the_block_of_the_definition(rows, columns, handlers):
+    for row in rows:
+        if row:
+
+            def in_if():
+                return row
+
+            print(in_if())
+        else:
+
+            def in_if():
+                return [row]
+
+            print(in_if())
+
+        try:
+
+            def in_try():
+                return row
+
+            in_try()
+        except ValueError as e:
+
+            def in_except(message):
+                print(message, row)
+
+            in_except(str(e))
+        finally:
+
+            def in_finally():
+                print(row)
+
+            in_finally()
+
+        match row:
+            case [_]:
+
+                def in_case():
+                    return row
+
+                in_case()
+
+        for column in columns:
+
+            def in_inner_loop():
+                return row, column
+
+            while in_inner_loop():
+                print([in_inner_loop() for _ in range(2)])
+
+        # a second definition doesn't change that both are only called here
+        def redefined():
+            return row
+
+        if row:
+
+            def redefined():
+                return -row
+
+        redefined()
+
+
+# still errors: the call can reach a function that an earlier iteration defined
+def called_outside_the_block_of_the_definition(rows, columns, handlers):
+    for row in rows:
+        if row:
+
+            def called_after_if():
+                return row  # B023: 23, "row"
+
+        called_after_if()
+
+        try:
+
+            def called_in_except():
+                return row  # B023: 23, "row"
+
+            print(row)
+        except ValueError:
+            called_in_except()
+
+        for column in columns:
+
+            def called_after_inner_loop():
+                return row, column  # B023: 23, "row"  # B023: 28, "column"
+
+        called_after_inner_loop()
+
+        if row:
+
+            def escapes_from_if():
+                return row  # B023: 23, "row"
+
+            handlers.append(escapes_from_if)
+
+        for column in columns:
+
+            def called_in_inner_else():
+                return row, column  # B023: 23, "row"  # B023: 28, "column"
+
+        else:
+            called_in_inner_else()
+
+
+# OK because a recursive call only runs during a call in the loop body
+def recursive_functions(trees, handlers):
+    for tree in trees:
+
+        def walk(node):
+            print(node, tree)
+            for child in node.children:
+                walk(child)
+            return [walk(child) for child in node.children]
+
+        walk(tree.root)
+
+        # still errors: the function escapes, is never called in the loop body,
+        # or a recursive call can run later
+        def escapes(node):
+            escapes(node.parent)
+            return tree  # B023: 19, "tree"
+
+        escapes(tree.root)
+        handlers.append(escapes)
+
+        def only_calls_itself(node):
+            only_calls_itself(node.parent)
+            return tree  # B023: 19, "tree"
+
+        def recursive_later(node):
+            handlers.append(lambda: recursive_later(node.parent))
+            return tree  # B023: 19, "tree"
+
+        recursive_later(tree.root)
+
+        def recursive_generator(node):
+            print(tree)  # B023: 18, "tree"
+            return (recursive_generator(child) for child in node.children)
+
+        recursive_generator(tree.root)
+
+        # the default calls the function of the previous iteration
+        def called_in_default(node=called_in_default(None)):  # B008: 35
+            return tree  # B023: 19, "tree"
+
+        called_in_default()

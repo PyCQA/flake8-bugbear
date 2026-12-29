@@ -894,6 +894,9 @@ UNRELEASED
   saved in a container (#844).
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
+* B023: don't report a function defined in an ``if``, ``try``, ``match`` or
+  nested loop inside the loop if it is only called there, or one whose other
+  calls are recursive.
 
 26.12.29
 ~~~~~~~~
