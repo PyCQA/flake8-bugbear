@@ -687,6 +687,31 @@ for key, value in iter(mydict.items()):
     mydict[key] = value
     mydict.pop(key)  # B909: 4
 
+# Reverse iterators still read the original container.
+for key in reversed(mydict):
+    del mydict[key]  # B909: 4
+for key, value in reversed(mydict.items()):
+    mydict[key] = value
+    mydict.pop(key)  # B909: 4
+for key in reversed(mydict):
+    mydict.pop(key)  # B909: 4
+# Removing items from a list is safe in reverse order.
+for elem in reversed(some_list):
+    some_list.remove(elem)
+for _i, elem in enumerate(reversed(some_list)):
+    some_list.remove(elem)
+for elem in reversed(some_list):
+    some_list.append(elem)
+    some_list.pop()
+for elem in reversed(some_list.copy()):
+    some_list.remove(elem)
+
+
+def shadowed_reversed(items, reversed):
+    for item in reversed(items):
+        items.remove(item)
+
+
 # Neither wrapper makes a copy, in either order.
 for i, elem in enumerate(iter(some_list)):
     some_list[i] = elem

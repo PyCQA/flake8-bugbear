@@ -911,6 +911,12 @@ UNRELEASED
   Tornado's ``@gen.coroutine``, which pass the returned value on to the caller.
 * B915: don't report a repeated list that is only compared, as in
   ``assert grid == [[0, 0]] * 3``.
+* B018, B905 and other checks using the shared lookup now recognize
+  optional imports in module-level ``try`` blocks that shadow a builtin,
+  such as ``from helpers import map``. Keep Python 2 compatibility imports
+  such as ``from itertools import izip as zip`` from hiding builtins.
+* B909: detect dictionary mutations while iterating over a dictionary or its
+  views with ``reversed()`` (see #454).
 * B017: report the call form too, as in
   ``self.assertRaises(Exception, func, arg)`` and
   ``pytest.raises(Exception, func, arg)``.

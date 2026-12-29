@@ -22,7 +22,8 @@
 - Run `main` and the PR on edge cases beyond the PR's own tests, and look for new false positives and newly missed problems. If a report depends on runtime behaviour, run the code to confirm it.
 - For control flow changes (e.g. B031, B909), also compare both versions on randomly generated code, using a script that follows every path to work out the right answer.
 - When requesting changes, include a minimal example, the cause, a tested fix if there is one, and ask for a regression test. Say which notes don't block the merge.
-- If a README changelog conflict is the only thing blocking an approved PR, merge `main` into the contributor's branch, combine the entries under `UNRELEASED`, push, and merge once CI passes.
+- If merge conflicts are the only thing blocking an approved PR, merge `main` into the contributor's branch, fix them, push, and merge once CI passes. Combine changelog entries under `UNRELEASED`.
+- Conflicts in code can be fixed too, as long as the fix doesn't change the functionality the PR or commit aims to achieve and the tests prove that it works. The exception is a bug found along the way, which can be fixed as well.
 
 ## Release
 
