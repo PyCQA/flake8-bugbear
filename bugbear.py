@@ -2399,15 +2399,18 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
         # An ordering or membership test raises a TypeError for types that don't
-        # support it, so directly in a `try` it may be run only to see it raise.
+        # support it, so directly in a `try` or `with suppress(...)` it may be
+        # run only to see it raise.
         # `==` rarely raises there, and may well be a mistyped `=`.
         statement, parent = self.node_stack[-2], self.node_stack[-3]
-        if (
-            isinstance(parent, (ast.Try, ast.TryStar))
-            and parent.handlers
-            and statement in parent.body
-            and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops)
-        ):
+        if isinstance(parent, (ast.Try, ast.TryStar)):
+            caught = bool(parent.handlers) and statement in parent.body
+        else:
+            caught = isinstance(parent, ast.With) and any(
+                call is not None and call.args
+                for call in map(self._suppress_call, parent.items)
+            )
+        if caught and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops):
             return
         self.add_error("B015", node)
 
@@ -4056,17 +4059,19 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             self.add_error("B021", node.body[0].value)
 
+    def _suppress_call(self, item: ast.withitem) -> ast.Call | None:
+        """The ``contextlib.suppress(...)`` call that `item` enters, if any."""
+        call = item.context_expr
+        if isinstance(call, ast.Call) and self._call_from_module(
+            call.func, "contextlib", {"suppress"}
+        ):
+            return call
+        return None
+
     def check_for_b022(self, node: ast.With) -> None:
         for item in node.items:
-            item_context = item.context_expr
-            if (
-                isinstance(item_context, ast.Call)
-                and self._call_from_module(
-                    item_context.func, "contextlib", {"suppress"}
-                )
-                == "suppress"
-                and len(item_context.args) == 0
-            ):
+            call = self._suppress_call(item)
+            if call is not None and not call.args:
                 self.add_error("B022", node)
                 return
 

@@ -260,8 +260,8 @@ More examples: `B014 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B015**: Pointless comparison. This comparison does nothing but
 waste CPU instructions. Either prepend ``assert`` or remove it.
 A ``<``, ``<=``, ``>``, ``>=``, ``in`` or ``not in`` comparison directly in
-the body of a ``try`` with an ``except`` is left alone, since it may be run
-only to see it raise.
+the body of a ``try`` with an ``except``, or of ``with contextlib.suppress(...)``,
+is left alone, since it may be run only to see it raise.
 
 .. code-block:: python
 
@@ -862,6 +862,9 @@ Change Log
 
 UNRELEASED
 ~~~~~~~~~~
+
+* B015: don't report an ordering or membership test directly in a
+  ``with contextlib.suppress(...)``, as in a ``try`` with an ``except``
 
 26.12.28
 ~~~~~~~~
