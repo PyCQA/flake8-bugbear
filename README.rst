@@ -451,7 +451,8 @@ which does not affect ``stacklevel``.
 
 **B031**: Using the generator returned from `itertools.groupby()` more than once will do nothing on the
 second usage. Save the result to a list if the result is needed multiple times. Taking single items with
-``next(group)`` first is fine, since the rest of the group is still there.
+``next(group)`` first is fine, since the rest of the group is still there. Comprehensions are checked like
+loops, e.g. ``{min(group): max(group) for _, group in groupby(items)}``.
 
 .. _B032:
 
@@ -895,6 +896,10 @@ UNRELEASED
   ``with contextlib.suppress(...)``, as in a ``try`` with an ``except``
 * B035: report static attributes, items and other expressions of outer names used
   as dict comprehension keys, such as ``self.name``
+* B031: check comprehensions too, as in
+  ``[(sum(group), len(list(group))) for _, group in groupby(items)]``. A comprehension
+  in the body of a loop now counts as a nested loop, and one that uses the group's
+  name for its own variable no longer counts as using the group.
 
 26.12.28
 ~~~~~~~~

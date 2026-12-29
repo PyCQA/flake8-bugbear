@@ -39,6 +39,7 @@ CONTEXTFUL_NODES = (
 )
 FUNCTION_NODES = (ast.AsyncFunctionDef, ast.FunctionDef, ast.Lambda)
 EAGER_COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.DictComp)
+COMPREHENSION_NODES = (*EAGER_COMPREHENSION_NODES, ast.GeneratorExp)
 B023_ITERATOR_CONSUMERS = {
     "all",
     "any",
@@ -1398,6 +1399,15 @@ def _contains_mutable_literal(node: ast.expr) -> bool:
     return _is_list_expression(node)
 
 
+def _runs_once(generator: ast.comprehension) -> bool:
+    """Whether a generator assigns a single value, as in `for y in [f(x)]`."""
+    return (
+        isinstance(generator.iter, (ast.List, ast.Tuple))
+        and len(generator.iter.elts) == 1
+        and not isinstance(generator.iter.elts[0], ast.Starred)
+    )
+
+
 def _is_list_expression(node: ast.expr) -> bool:
     if isinstance(node, (ast.List, ast.ListComp)):
         return True
@@ -1877,19 +1887,23 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.generic_visit(node)
 
     def visit_SetComp(self, node: ast.SetComp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.generic_visit(node)
 
     def visit_DictComp(self, node: ast.DictComp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.check_for_b035(node)
         self.generic_visit(node)
 
     def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.generic_visit(node)
 
     def visit_Assert(self, node: ast.Assert) -> None:
@@ -3280,7 +3294,7 @@ class BugBearVisitor(ast.NodeVisitor):
         # Only one case can execute, or none of them if no pattern matches.
         return max(num_usages, *path_usages)
 
-    def _check_b031_group_usage(
+    def _check_b031_group_usage(  # noqa: C901
         self,
         node: ast.AST,
         group_name: str,
@@ -3352,6 +3366,11 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.orelse, group_name, num_usages, repeated
             )
 
+        if isinstance(node, COMPREHENSION_NODES):
+            return self._check_b031_nested_comprehension(
+                node, group_name, num_usages, repeated
+            )
+
         children: Iterable[ast.AST] = ast.iter_child_nodes(node)
         if (
             num_usages == 0
@@ -3374,6 +3393,75 @@ class BugBearVisitor(ast.NodeVisitor):
             num_usages = self._check_b031_optional_usages(
                 child, group_name, num_usages, repeated
             )
+        return num_usages
+
+    def _check_b031_nested_comprehension(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        """Check a comprehension in code that can already use the group."""
+        first = node.generators[0]
+        num_usages = self._check_b031_group_usage(
+            first.iter, group_name, num_usages, repeated
+        )
+        if any(
+            name.id == group_name
+            for generator in node.generators
+            for name in _assignment_name_nodes(generator.target)
+        ):
+            # Apart from the first iterable, the name is the comprehension's own.
+            return num_usages
+        return self._check_b031_comprehension_usages(
+            node, 0, group_name, num_usages, repeated or not _runs_once(first)
+        )
+
+    def _check_b031_comprehension_usages(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+        index: int,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        """Check what a comprehension runs for each item of `generators[index]`.
+
+        The generators after it are nested loops, so anything after the first of
+        those may use the group again for each of its items.
+        """
+        generators = node.generators[index:]
+        for position, generator in enumerate(generators):
+            if position > 0:
+                runs_once = _runs_once(generator)
+                rebinds_name = any(
+                    name.id == group_name
+                    for name in _assignment_name_nodes(generator.target)
+                )
+                num_usages = self._check_b031_group_usage(
+                    generator.iter,
+                    group_name,
+                    num_usages,
+                    # `for group in [list(group)]` replaces the group right away,
+                    # so an outer loop finds the new value the next time.
+                    repeated and not (rebinds_name and runs_once),
+                )
+                if rebinds_name:
+                    return num_usages
+                repeated = repeated or not runs_once
+            for condition in generator.ifs:
+                num_usages = self._check_b031_group_usage(
+                    condition, group_name, num_usages, repeated
+                )
+        results = (
+            (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        )
+        for result in results:
+            if result is not None:
+                num_usages = self._check_b031_group_usage(
+                    result, group_name, num_usages, repeated
+                )
         return num_usages
 
     def _bare_name_is_from(
@@ -3517,18 +3605,35 @@ class BugBearVisitor(ast.NodeVisitor):
                 return name
         return None
 
-    def check_for_b031(self, loop_node: ast.For) -> None:  # noqa: C901
+    def check_for_b031(
+        self,
+        node: ast.For | ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+    ) -> None:
         """Check that `itertools.groupby` isn't iterated over more than once.
 
         We emit a warning when the generator returned by `groupby()` is used
         more than once inside a loop body or when it's used in a nested loop.
+        A comprehension counts as a loop, with its conditions and result as the body.
+        """
+        if isinstance(node, ast.For):
+            group_name = self._b031_group_name(node.target, node.iter)
+            if group_name is not None:
+                self._b031_left_usages = 0
+                self._check_b031_group_usages(node.body, group_name)
+            return
+        for index, generator in enumerate(node.generators):
+            group_name = self._b031_group_name(generator.target, generator.iter)
+            if group_name is not None:
+                self._b031_left_usages = 0
+                self._check_b031_comprehension_usages(node, index, group_name, 0, False)
+
+    def _b031_group_name(self, target: ast.expr, node: ast.expr) -> str | None:
+        """Name of the group in `for <key>, <group> in groupby(...)`, else ``None``.
+
         A bare ``groupby()`` counts only when that name is itertools or unbound,
         as does ``gb()`` after ``from itertools import groupby as gb``, unless
         an enclosing function or class rebinds it.
         """
-        # for <target> in <node>: ...
-        target: ast.expr = loop_node.target
-        node = loop_node.iter
         # for <index>, <target> in enumerate(<node>): ...
         if (
             isinstance(node, ast.Call)
@@ -3541,30 +3646,27 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             target = target.elts[1]
             node = node.args[0]
-        if isinstance(node, ast.Call):
+        if not isinstance(node, ast.Call):
+            return None
+        if (
+            isinstance(node.func, ast.Name)
+            and self._imported_name("itertools", node.func.id) == "groupby"
+            and self._bare_name_is_from("itertools", "groupby", local=node.func.id)
+            and not self._is_locally_shadowed("itertools", "groupby", node.func.id)
+        ) or (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr == "groupby"
+            and self._is_module_name(node.func.value, "itertools")
+        ):
+            # We have an invocation of groupby which is a simple unpacking
             if (
-                isinstance(node.func, ast.Name)
-                and self._imported_name("itertools", node.func.id) == "groupby"
-                and self._bare_name_is_from("itertools", "groupby", local=node.func.id)
-                and not self._is_locally_shadowed("itertools", "groupby", node.func.id)
-            ) or (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "groupby"
-                and self._is_module_name(node.func.value, "itertools")
+                isinstance(target, (ast.Tuple, ast.List))
+                and len(target.elts) == 2
+                and isinstance(target.elts[1], ast.Name)
             ):
-                # We have an invocation of groupby which is a simple unpacking
-                if (
-                    isinstance(target, (ast.Tuple, ast.List))
-                    and len(target.elts) == 2
-                    and isinstance(target.elts[1], ast.Name)
-                ):
-                    group_name = target.elts[1].id
-                else:
-                    # Ignore any `groupby()` invocation that isn't a 2-target unpacking
-                    return
-
-                self._b031_left_usages = 0
-                self._check_b031_group_usages(loop_node.body, group_name)
+                return target.elts[1].id
+        # Ignore any `groupby()` invocation that isn't a 2-target unpacking
+        return None
 
     def check_for_b048(self, node: ast.Call) -> None:
         # `str.find()`/`rfind()` return -1 when the substring is missing, which
