@@ -4937,6 +4937,17 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
 
+        # a key that the body rebinds is no longer known to be in the iterable
+        if isinstance(target, ast.Name) and any(
+            target.id in _names_bound_in_scope(statement)
+            or any(
+                not isinstance(child, ast.Name) and _node_binds_local(child, target.id)
+                for child in ast.walk(statement)
+            )
+            for statement in node.body
+        ):
+            target = None
+
         # An unpacked key or a key stored in a subscript can be reused in
         # an index. Still check slices, method calls and deletions.
         checker = B909Checker(
@@ -4944,6 +4955,7 @@ class BugBearVisitor(ast.NodeVisitor):
             key,
             is_builtin=self._b909_is_builtin,
             check_subscript_assignments=check_subscript_assignments,
+            compare_key=isinstance(target, ast.Name),
         )
         checker.visit(node.body)
         for mutation in checker.mutations | checker._live:
@@ -5058,12 +5070,17 @@ class B909Checker(ast.NodeVisitor):
         *,
         is_builtin: Callable[[ast.Name], bool],
         check_subscript_assignments: bool = True,
+        compare_key: bool = False,
     ) -> None:
         self.name = name
         self.is_builtin = is_builtin
         # Assigning to an existing key doesn't change the dictionary's size.
         self.key = key
         self.check_subscript_assignments = check_subscript_assignments
+        # whether a comparison with the key shows that a literal is an existing key
+        self.compare_key = compare_key
+        # literals the key was found to be equal to in the current block
+        self._existing_keys: list[Any] = []
         # mutations that reach the next iteration, in source order
         self.mutations: dict[ast.stmt | ast.Call, None] = {}
         # mutations on a path that reaches the current statement
@@ -5145,10 +5162,33 @@ class B909Checker(ast.NodeVisitor):
                         self.key is None
                         or _to_name_str(assignment_target.slice) != self.key
                     )
+                    and not self._is_existing_key(assignment_target.slice)
                 ):
                     # report the statement once, however many targets it mutates
                     self._add_mutation(node)
                     return
+
+    def _is_existing_key(self, node: ast.expr) -> bool:
+        is_literal, value = _literal_value(node)
+        return is_literal and value in self._existing_keys
+
+    def _literals_equal_to_key(self, test: ast.expr) -> Iterator[Any]:
+        """The literals that the key equals if `test` is true."""
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            for value in test.values:
+                yield from self._literals_equal_to_key(value)
+        elif (
+            self.compare_key
+            and isinstance(test, ast.Compare)
+            and len(test.ops) == 1
+            and isinstance(test.ops[0], (ast.Eq, ast.Is))
+        ):
+            left, right = test.left, test.comparators[0]
+            for name, literal in ((left, right), (right, left)):
+                if isinstance(name, ast.Name) and name.id == self.key:
+                    is_literal, value = _literal_value(literal)
+                    if is_literal:
+                        yield value
 
     def _unpack_targets(self, target: ast.expr) -> Iterator[ast.expr]:
         if isinstance(target, (ast.Tuple, ast.List)):
@@ -5273,7 +5313,10 @@ class B909Checker(ast.NodeVisitor):
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
         before = dict(self._live)
+        existing_keys = self._existing_keys
+        self._existing_keys = [*existing_keys, *self._literals_equal_to_key(node.test)]
         self._visit_branch(node.body)
+        self._existing_keys = existing_keys
         after_body, self._live = self._live, before
         self._visit_branch(node.orelse)
         self._live = after_body | self._live

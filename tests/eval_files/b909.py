@@ -903,3 +903,65 @@ def f(items):
             if b:
                 continue
         break
+
+
+# Assigning to a literal key that the loop variable equals replaces its value.
+for key, value in schema.items():
+    if key == "$ref" and isinstance(value, str):
+        schema["$ref"] = remap(value)
+    elif "$defs" == key:
+        schema["$defs"] = {key: remap(value) for key, value in value.items()}
+    elif key == -1:
+        schema[-1] += 1
+    else:
+        schema[key] = remap(value)
+
+for key in self.schema:
+    if key is None:
+        with lock:
+            if ready:
+                self.schema[None] = 1
+
+# The comparison doesn't show that any other key exists.
+for key, value in schema.items():
+    if key == "a":
+        schema["b"] = 1  # B909: 8
+        schema["a"], schema["b"] = 1, 2  # B909: 8
+        del schema["a"]  # B909: 8
+        schema.pop("a")  # B909: 8
+    else:
+        schema["a"] = 1  # B909: 8
+    if key == "a" or value:
+        schema["a"] = 1  # B909: 8
+    if key != "a":
+        schema["a"] = 1  # B909: 8
+    if key < "a" == value:
+        schema["a"] = 1  # B909: 8
+    if value == "a":
+        schema["a"] = 1  # B909: 8
+    schema["a"] = 1  # B909: 4
+
+for value in schema.values():
+    if value == "a":
+        schema["a"] = 1  # B909: 8
+
+# A key that is bound again may not be in the dict.
+for key in schema:
+    key = key.lower()
+    if key == "a":
+        schema["a"] = 1  # B909: 8
+
+for key in schema:
+    for key in other:  # B045: 8, "key"
+        if key == "a":
+            schema["a"] = 1  # B909: 12
+
+for key in schema:
+    match value:
+        case [key]:
+            if key == "a":
+                schema["a"] = 1  # B909: 16
+
+for key in schema:
+    if any((key := name) for name in names) and key == "a":
+        schema["a"] = 1  # B909: 8

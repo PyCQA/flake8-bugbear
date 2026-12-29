@@ -863,6 +863,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: don't report an assignment to a literal key that the loop variable was just
+  compared with, as in ``if key == "a": d["a"] = 1`` in a loop over ``d``, since it
+  replaces the value of an existing key.
+
 26.12.28
 ~~~~~~~~
 
