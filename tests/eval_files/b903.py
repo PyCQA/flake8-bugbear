@@ -83,6 +83,20 @@ class NoWarningsAttributeBase(module.Base):
         self.bar = bar
 
 
+class NoWarningsMetaclass(metaclass=Singleton):
+    """A namedtuple can't have a metaclass"""
+
+    def __init__(self, foo, bar):
+        self.foo = foo
+        self.bar = bar
+
+
+class NoWarningsObjectBaseAndMetaclass(object, metaclass=module.Meta):
+    def __init__(self, foo, bar):
+        self.foo = foo
+        self.bar = bar
+
+
 class UpdatesOther:
     def __init__(self, target, value):
         self.target = target

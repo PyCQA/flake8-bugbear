@@ -679,8 +679,8 @@ data classes that only set attributes in an ``__init__`` method, and do
 nothing else. If the attributes should be mutable, define the attributes
 in ``__slots__`` to save per-instance memory and to prevent accidentally
 creating additional attributes on instances. Classes that inherit from another
-class, such as an exception or ``dict``, are not reported, since a namedtuple
-can't replace them.
+class, such as an exception or ``dict``, or that have a metaclass, are not
+reported, since a namedtuple can't replace them.
 
 .. _B904:
 
@@ -888,6 +888,7 @@ UNRELEASED
 * B010, B043: don't report ``setattr(x, "__debug__", val)`` and
   ``delattr(x, "__debug__")``. ``x.__debug__ = val`` is a syntax error, and so
   is ``del x.__debug__`` from Python 3.14.
+* B903: don't flag classes with a metaclass, as in ``class Connection(metaclass=Singleton)``.
 
 26.12.28
 ~~~~~~~~
