@@ -1380,6 +1380,67 @@ def _module_name_is_from(module: ast.Module, source: str, name: str) -> bool:
     return not bound or _module_binding_is_from(module, source, name)
 
 
+def _b902_wrapping(statement: ast.stmt) -> tuple[ast.Name, ast.Name, ast.expr] | None:
+    """The two names and the wrapper of ``name = wrapper(name)``, else ``None``."""
+    if (
+        isinstance(statement, ast.Assign)
+        and len(statement.targets) == 1
+        and isinstance(statement.targets[0], ast.Name)
+        and isinstance(statement.value, ast.Call)
+        and len(statement.value.args) == 1
+        and not statement.value.keywords
+        and isinstance(statement.value.args[0], ast.Name)
+        and statement.value.args[0].id == statement.targets[0].id
+    ):
+        return statement.targets[0], statement.value.args[0], statement.value.func
+    return None
+
+
+def _b902_class_scope(node: ast.AST) -> Iterator[ast.AST]:
+    """Yield `node` and the nodes below it that use the names of the class body.
+
+    The body of a function, of a lambda and of another class has names of its
+    own, and so has a comprehension apart from its first iterable.
+    """
+    yield node
+    if isinstance(node, COMPREHENSION_NODES):
+        yield from _b902_class_scope(node.generators[0].iter)
+        return
+    for part, value in ast.iter_fields(node):
+        if part == "body" and isinstance(node, (*FUNCTION_NODES, ast.ClassDef)):
+            continue
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, ast.AST):
+                yield from _b902_class_scope(child)
+
+
+def _b902_names_taken(
+    statement: ast.stmt, wrapping: Sequence[ast.Name] = ()
+) -> Iterator[str]:
+    """Yield the names of the class body that `statement` may bind or keep.
+
+    Calling a function or setting an attribute of it, as in
+    ``name.attribute = value``, does not keep it, and an annotation without a
+    value binds nothing. The two names of `wrapping` are left out as well.
+    """
+    nodes = list(_b902_class_scope(statement))
+    passed = {id(name) for name in wrapping}
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            passed.add(id(node.func))
+        elif isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
+            passed.add(id(node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value is None:
+            passed.add(id(node.target))
+    for node in nodes:
+        if isinstance(node, ast.Name) and id(node) not in passed:
+            yield node.id
+        for attribute in ("name", "asname", "rest"):
+            name = getattr(node, attribute, None)
+            if isinstance(name, str):
+                yield name.partition(".")[0]
+
+
 def _function_arg_names(args: ast.arguments) -> set[str]:
     names = {arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
     if args.vararg is not None:
@@ -1676,6 +1737,8 @@ class BugBearVisitor(ast.NodeVisitor):
     # Names imported from a module (itertools) under another name, to the
     # imported name.
     _from_import_aliases: dict[str, dict[str, str]] = field(factory=dict, init=False)
+    # per class: the functions that the class body wraps by assignment
+    _b902_wrappers: dict[int, dict[ast.AST, str]] = field(factory=dict, init=False)
     # Module-level class definitions by name for B042 inheritance checks.
     # ``None`` marks a name bound more than once, or by something other than
     # a single class definition, so its bases cannot be trusted.
@@ -4515,6 +4578,36 @@ class BugBearVisitor(ast.NodeVisitor):
             return cls.find_decorator_name(d.func)
         return None
 
+    def _b902_assigned_wrappers(self, cls: ast.ClassDef) -> dict[ast.AST, str]:
+        """Functions of `cls` that its body wraps with ``name = wrapper(name)``.
+
+        The value is the name of the wrapper, as for a decorator. This is how a
+        class method was written before decorators, as in
+        ``create = classmethod(create)``. Only an assignment in the class body
+        itself counts, and only when the body does nothing else with the name
+        that could keep the plain function, as ``alias = create`` does, or
+        give the name another value.
+        """
+        wrappers: dict[ast.AST, str] = {}
+        functions: dict[str, ast.AST] = {}
+        for statement in cls.body:
+            wrapping = _b902_wrapping(statement)
+            taken = set(_b902_names_taken(statement, wrapping[:2] if wrapping else ()))
+            if wrapping is not None and wrapping[0].id not in taken:
+                function = functions.get(wrapping[0].id)
+                wrapper = self.find_decorator_name(wrapping[2])
+                if function is not None and function not in wrappers and wrapper:
+                    wrappers[function] = wrapper
+                else:
+                    taken.add(wrapping[0].id)
+            for name in taken:
+                function = functions.pop(name, None)
+                if function is not None:
+                    wrappers.pop(function, None)
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions[statement.name] = statement
+        return wrappers
+
     def _b902_is_metaclass(
         self, node: ast.ClassDef, seen: frozenset[str] = frozenset()
     ) -> bool:
@@ -4562,6 +4655,11 @@ class BugBearVisitor(ast.NodeVisitor):
             for d in (self.find_decorator_name(dec) for dec in node.decorator_list)
             if d is not None
         }
+        # `name = classmethod(name)` after the function works like the decorator.
+        if id(cls) not in self._b902_wrappers:
+            self._b902_wrappers[id(cls)] = self._b902_assigned_wrappers(cls)
+        if node in self._b902_wrappers[id(cls)]:
+            decorators.add(self._b902_wrappers[id(cls)][node])
 
         if "staticmethod" in decorators or "abstractstaticmethod" in decorators:
             # TODO: maybe warn if the first argument is surprisingly `self` or

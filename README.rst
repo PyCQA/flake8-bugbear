@@ -685,6 +685,9 @@ or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
 ``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
+A function that the class body wraps with ``name = classmethod(name)`` or
+``name = staticmethod(name)`` is checked like one with the decorator, unless
+the body may keep the plain function too, as ``alias = name`` does.
 
 .. _B903:
 
@@ -916,6 +919,10 @@ UNRELEASED
   still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
+* B902: don't report the ``cls`` argument of a method that the class body turns
+  into a class method with ``name = classmethod(name)``, as in Django's
+  ``QuerySet.as_manager``. ``name = staticmethod(name)`` is handled like the
+  decorator too.
 
 26.12.30
 ~~~~~~~~
