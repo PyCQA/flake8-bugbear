@@ -296,6 +296,57 @@ for section, group in groupby(items):
     print(group)
     print(group)
 
+# Part of a new container, or an operation on one, doesn't hold the generator
+for _, group in groupby(items):
+    group = list(group)[:5]
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = sorted(group, key=str)[0]
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = shoppers + list(group)
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = list(group) or None
+    print(group)
+    print(group)
+
+for key, group in groupby(items):
+    group = tuple(group) if key else ()
+    print(group)
+    print(group)
+
+# Neither does a value that isn't made from the group
+for key, group in groupby(items):
+    print(key, list(group))
+    group = carts[key]
+    print(group)
+    print(group)
+
+# One of the results is still the original generator
+for key, group in groupby(items):
+    group = list(group) if key else group
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    group = [group][0]
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    group = group or []
+    print(group)  # B031: 10, "group"
+
+# A slice of an iterator over the group
+for _, group in groupby(items):
+    group = itertools.islice(group, 5)
+    print(group)  # B031: 10, "group"
+
 # These still hold the original generator
 for _, group in groupby(items):
     group = (item for item in group)
