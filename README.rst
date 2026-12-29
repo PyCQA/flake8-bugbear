@@ -863,6 +863,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B024: don't report an abstract base class whose only method is
+  ``__subclasshook__``, such as rich's ``RichRenderable``. It is there for
+  ``isinstance()`` checks, and making the hook abstract would break subclasses.
+
 26.12.28
 ~~~~~~~~
 
