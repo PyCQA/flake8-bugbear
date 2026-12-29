@@ -262,8 +262,8 @@ More examples: `B014 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B015**: Pointless comparison. This comparison does nothing but
 waste CPU instructions. Either prepend ``assert`` or remove it.
 A ``<``, ``<=``, ``>``, ``>=``, ``in`` or ``not in`` comparison directly in
-the body of a ``try`` with an ``except`` is left alone, since it may be run
-only to see it raise.
+the body of a ``try`` with an ``except``, or of ``with contextlib.suppress(...)``,
+is left alone, since it may be run only to see it raise.
 
 .. code-block:: python
 
@@ -891,6 +891,8 @@ UNRELEASED
   is ``del x.__debug__`` from Python 3.14.
 * B903: don't flag classes with a metaclass, as in ``class Connection(metaclass=Singleton)``.
 * B016: report raising a string built by concatenation, as in ``raise "bad value: " + value``.
+* B015: don't report an ordering or membership test directly in a
+  ``with contextlib.suppress(...)``, as in a ``try`` with an ``except``
 
 26.12.28
 ~~~~~~~~
