@@ -5115,9 +5115,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 return None
             return (type(node).__name__, keys)
         if isinstance(node, ast.Constant):
-            if node.value is Ellipsis or (
-                isinstance(node.value, str) and not in_subscript
-            ):
+            if isinstance(node.value, str) and not in_subscript:
                 return None
             return ("constant", type(node.value).__name__, node.value)
         if (

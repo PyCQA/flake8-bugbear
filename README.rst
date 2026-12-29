@@ -912,6 +912,8 @@ UNRELEASED
   replaces the value of an existing key.
 * B050: also check unions in type parameter bounds, such as
   ``def f[T: int | int](): ...``.
+* B050: report duplicate union members containing ``...``, such as
+  ``tuple[int, ...] | tuple[int, ...]``.
 
 26.12.29
 ~~~~~~~~
