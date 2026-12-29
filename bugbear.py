@@ -5007,7 +5007,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 seen.add(value)
 
     def _is_in_annotation(self, node: ast.expr) -> bool:
-        """Whether `node` is in an annotation, where ``|`` makes a union."""
+        """Whether `node` is in a type expression, where ``|`` makes a union."""
         if self._b050_annotation_nodes is None:
             roots: list[ast.expr] = []
             for parent in ast.walk(self.contexts[0].node):
@@ -5017,6 +5017,15 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     if annotation is not None:
                         roots.append(annotation)
+                # PEP 695 bounds and defaults are type expressions too:
+                # ``def f[T: int | int](): ...``.
+                for type_param in getattr(parent, "type_params", []):
+                    bound = getattr(type_param, "bound", None)
+                    if isinstance(bound, ast.expr):
+                        roots.append(bound)
+                    default = getattr(type_param, "default_value", None)
+                    if isinstance(default, ast.expr):
+                        roots.append(default)
                 # ``type X = int | int`` (3.12+) and ``X: TypeAlias = int | int``
                 # are type expressions too, even though the union is the value.
                 value = getattr(parent, "value", None)

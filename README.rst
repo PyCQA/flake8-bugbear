@@ -633,8 +633,9 @@ so there ``@abstractmethod`` has to be the outer decorator.
 .. _B050:
 
 **B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
-``Union[int, int]``. ``X | Y`` is only checked in annotations, where it makes a union;
-elsewhere it is usually a set or flag operation. A repeated member is almost always a
+``Union[int, int]``. ``X | Y`` is only checked in annotations and type parameter
+bounds, where it makes a union; elsewhere it is usually a set or flag operation. A
+repeated member is almost always a
 typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
 Nested unions are flattened, so
 ``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
@@ -909,6 +910,8 @@ UNRELEASED
 * B909: don't report an assignment to a literal key that the loop variable was just
   compared with, as in ``if key == "a": d["a"] = 1`` in a loop over ``d``, since it
   replaces the value of an existing key.
+* B050: also check unions in type parameter bounds, such as
+  ``def f[T: int | int](): ...``.
 
 26.12.29
 ~~~~~~~~
