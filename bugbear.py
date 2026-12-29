@@ -207,6 +207,23 @@ def _defines_a_generator(function_node: ast.FunctionDef) -> bool:
     return False
 
 
+def _before_loop_exit(body: list[ast.stmt]) -> Iterator[ast.AST]:
+    """Stores just before the loop ends cannot see another iteration."""
+    if (
+        len(body) >= 2
+        and _always_leaves(body)
+        # A continue only leaves this iteration.
+        and not any(isinstance(n, ast.Continue) for n in ast.walk(body[-1]))
+    ):
+        stmt = body[-2]
+        yield stmt.value if isinstance(stmt, ast.Expr) else stmt
+    for stmt in body:
+        # A break in a nested loop doesn't end this one.
+        if isinstance(stmt, ast.If):
+            yield from _before_loop_exit(stmt.body)
+            yield from _before_loop_exit(stmt.orelse)
+
+
 def _is_rebound(
     name: str, names_used: dict[str, list[ast.Name]], parents: dict[int, ast.AST]
 ) -> bool:
@@ -2913,6 +2930,16 @@ class BugBearVisitor(ast.NodeVisitor):
                     for statement in children_in_scope(loop_node)
                 ):
                     late_names.clear()
+            elif is_safe and isinstance(node, ast.FunctionDef):
+                # The call runs now, but a generator it returns can be saved
+                # for later. Only look at returns in the function's own scope.
+                for stmt in scope_nodes:
+                    if isinstance(stmt, ast.Return) and isinstance(
+                        stmt.value, ast.GeneratorExp
+                    ):
+                        late_names.update(self._names_looked_up_later(stmt.value))
+                if late_names and not self._saves_call_result(loop_node, node.name):
+                    late_names.clear()
             if not is_safe or late_names:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 shadowed = _names_shadowed_in_nested_functions(body)
@@ -2951,6 +2978,36 @@ class BugBearVisitor(ast.NodeVisitor):
         for err in sorted(suspicious_variables, key=lambda n: n.id):
             if err.id in reassigned_in_loop:
                 self.add_error("B023", err, err.id)
+
+    def _saves_call_result(self, loop_node: ast.AST, name: str) -> bool:
+        """Is the result of a direct call saved in a container?"""
+        before_exit = set(_before_loop_exit(getattr(loop_node, "body", [])))
+        parents, names_used, _ = self._scope_reference_index(loop_node)
+        for reference in names_used[name]:
+            # _immediately_called_functions established that every use is a call.
+            call = parents[id(reference)]
+            parent = parents[id(call)]
+            if parent in before_exit:
+                continue
+            if (
+                isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Attribute)
+                and parent.func.attr in {"add", "append", "appendleft", "insert"}
+                and parent.args[-1] is call
+            ):
+                return True
+            if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+                target = parent.targets[0]
+            elif isinstance(parent, ast.AnnAssign) and parent.value is call:
+                target = parent.target
+            else:
+                continue
+            # Slice assignment consumes the iterator.
+            if isinstance(target, ast.Subscript) and not isinstance(
+                target.slice, ast.Slice
+            ):
+                return True
+        return False
 
     def _names_looked_up_later(self, node: ast.expr) -> Iterator[ast.Name]:
         """Names in `node` that are only looked up when its value is read.
