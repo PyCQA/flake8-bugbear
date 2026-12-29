@@ -296,6 +296,57 @@ for section, group in groupby(items):
     print(group)
     print(group)
 
+# Part of a new container, or an operation on one, doesn't hold the generator
+for _, group in groupby(items):
+    group = list(group)[:5]
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = sorted(group, key=str)[0]
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = shoppers + list(group)
+    print(group)
+    print(group)
+
+for _, group in groupby(items):
+    group = list(group) or None
+    print(group)
+    print(group)
+
+for key, group in groupby(items):
+    group = tuple(group) if key else ()
+    print(group)
+    print(group)
+
+# Neither does a value that isn't made from the group
+for key, group in groupby(items):
+    print(key, list(group))
+    group = carts[key]
+    print(group)
+    print(group)
+
+# One of the results is still the original generator
+for key, group in groupby(items):
+    group = list(group) if key else group
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    group = [group][0]
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    group = group or []
+    print(group)  # B031: 10, "group"
+
+# A slice of an iterator over the group
+for _, group in groupby(items):
+    group = itertools.islice(group, 5)
+    print(group)  # B031: 10, "group"
+
 # These still hold the original generator
 for _, group in groupby(items):
     group = (item for item in group)
@@ -592,3 +643,44 @@ def enumerate_is_not_the_builtin(items, enumerate, collect_shop_items):
     for i, (_section, section_items) in enumerate(groupby(items)):
         collect_shop_items(i, section_items)
         collect_shop_items(i, section_items)
+
+# A comprehension is a loop too: its conditions and result can use the group once
+first_and_last = {min(group): max(group) for _, group in groupby(items)}  # B031: 34, "group"
+non_empty = [list(group) for _, group in groupby(items) if any(group)]  # B031: 18, "group"
+totals = [(sum(group), len(list(group))) for _, group in groupby(items)]  # B031: 32, "group"
+numbered = [(sum(g), len(list(g))) for i, (_, g) in enumerate(groupby(items))]  # B031: 30, "g"
+
+by_section = {section: list(group) for section, group in groupby(items)}
+flat = [item for _, group in groupby(items) for item in group]
+either = [list(group) if key else tuple(group) for key, group in groupby(items)]
+heads_and_tails = [(next(group), list(group)) for _, group in groupby(items)]
+
+# Its further generators are nested loops
+pairs = [(a, b) for _, group in groupby(items) for a in group for b in group]  # B031: 71, "group"
+sized = [(item, len(list(group))) for _, group in groupby(items) for item in group]  # B031: 25, "group"
+shared = [(shopper, list(group)) for _, group in groupby(items) for shopper in shoppers]  # B031: 25, "group"
+
+# `for name in [value]` runs once, to assign a variable
+titled = [(title, list(group)) for key, group in groupby(items) for title in [key.title()]]
+sizes = [(sum(group), len(group)) for _, group in groupby(items) for group in [list(group)]]
+carted = [
+    (shopper, sum(group), len(group))
+    for _, group in groupby(items)
+    for shopper in shoppers
+    for group in [list(group)]
+]
+
+# A comprehension in the body of a loop is a nested loop as well
+for _, group in groupby(items):
+    known = [shopper for shopper in shoppers if shopper in group]  # B031: 59, "group"
+
+for _, group in groupby(items):
+    known = [item for item in group if item in shoppers]
+
+# Only its first iterable sees a group that has the name of its own variable
+for _, group in groupby(items):
+    print(list(group))
+    names = [group for group in shoppers]
+    rest = [group for group in group]  # B031: 31, "group"
+
+nested = [[list(group) for _, group in groupby(group)] for _, group in groupby(items)]

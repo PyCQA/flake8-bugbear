@@ -190,6 +190,8 @@ ahead of time.
 **B010**: Do not call ``setattr(x, 'attr', val)``, instead use normal
 property access: ``x.attr = val``. There is no additional safety in
 using ``setattr`` if you know the attribute name ahead of time.
+``setattr(x, '__debug__', val)`` is not reported, because
+``x.__debug__ = val`` is a syntax error.
 
 .. _B011:
 
@@ -260,8 +262,8 @@ More examples: `B014 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B015**: Pointless comparison. This comparison does nothing but
 waste CPU instructions. Either prepend ``assert`` or remove it.
 A ``<``, ``<=``, ``>``, ``>=``, ``in`` or ``not in`` comparison directly in
-the body of a ``try`` with an ``except`` is left alone, since it may be run
-only to see it raise.
+the body of a ``try`` with an ``except``, or of ``with contextlib.suppress(...)``,
+is left alone, since it may be run only to see it raise.
 
 .. code-block:: python
 
@@ -276,7 +278,8 @@ More examples: `B015 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 .. _B016:
 
 **B016**: Cannot raise a literal, or a string literal formatted with ``%``,
-``.format()`` or ``.format_map()``. Did you intend to return it or raise an Exception?
+``.format()`` or ``.format_map()``, or extended with ``+``.
+Did you intend to return it or raise an Exception?
 
 .. _B017:
 
@@ -287,7 +290,11 @@ specific exception (builtin or custom), or use ``assertRaisesRegex``
 (if using ``assertRaises``), or add a ``match`` or ``check`` filter (if
 using ``pytest.raises``), or use the context manager form with a target
 (e.g. ``with self.assertRaises(Exception) as ex:``). A tuple containing
-``Exception`` or ``BaseException`` is just as broad.
+``Exception`` or ``BaseException`` is just as broad. So is the call form,
+``self.assertRaises(Exception, func, arg)`` or
+``pytest.raises(Exception, func, arg)``, which is reported when its result
+is not used. A ``match`` or ``check`` filter needs the context manager form,
+since the call form passes keyword arguments on to ``func``.
 
 .. code-block:: python
 
@@ -316,7 +323,8 @@ long as what they evaluate right away doesn't call a function, like
 operators and ``@`` are left alone, since libraries overload them for their side
 effects, and so is an operation, a generator expression, a lambda with defaults or a
 function call directly in a ``try`` or ``with`` block, where it may be run only to see
-it raise.
+it raise. The same goes for a tuple, list, set or dict there, such as
+``os.fork, os.waitpid``, unless it contains a call or a comparison, or only constants.
 Note that dangling commas will cause things to be interpreted as useless tuples.
 For example, in the statement ``print(".."),`` is the same as ``(print(".."),)``
 which is an unassigned tuple. Simply remove the comma to clear the error.
@@ -448,7 +456,8 @@ which does not affect ``stacklevel``.
 
 **B031**: Using the generator returned from `itertools.groupby()` more than once will do nothing on the
 second usage. Save the result to a list if the result is needed multiple times. Taking single items with
-``next(group)`` first is fine, since the rest of the group is still there.
+``next(group)`` first is fine, since the rest of the group is still there. Comprehensions are checked like
+loops, e.g. ``{min(group): max(group) for _, group in groupby(items)}``.
 
 .. _B032:
 
@@ -491,7 +500,7 @@ More examples: `B034 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 .. _B035:
 
-**B035**: Found dict comprehension with a static key - either a constant value or variable not from the comprehension expression. This will result in a dict with a single key that was repeatedly overwritten.
+**B035**: Found dict comprehension with a static key - either a constant value or variable not from the comprehension expression, or an expression made of these like ``self.name`` or ``row["id"]``. This will result in a dict with a single key that was repeatedly overwritten. An attribute or item is left alone if the comprehension iterates over its object or uses the object in a call, as in ``{reader.line_num: row for row in reader}``, since it may change then.
 
 .. _B036:
 
@@ -566,6 +575,8 @@ Exception classes are recognised by resolving builtin and same-module bases wher
 
 **B043**: Do not call ``delattr(x, 'attr')``, instead use ``del x.attr``.
 There is no additional safety in using ``delattr`` if you know the attribute name ahead of time.
+``delattr(x, '__debug__')`` is not reported, because ``del x.__debug__`` is a syntax error
+from Python 3.14.
 
 .. _B044:
 
@@ -619,6 +630,19 @@ when the class is defined. Put ``@abstractmethod`` last, directly above the ``de
 ``functools.cached_property`` isn't covered: it doesn't forward ``__isabstractmethod__``,
 so there ``@abstractmethod`` has to be the outer decorator.
 
+.. _B050:
+
+**B050**: Unions should not contain duplicate types, as in ``int | int | float`` or
+``Union[int, int]``. ``X | Y`` is only checked in annotations, where it makes a union;
+elsewhere it is usually a set or flag operation. A repeated member is almost always a
+typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
+Nested unions are flattened, so
+``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
+are compared structurally, including subscripts such as ``list[int]``; calls are skipped,
+since repeating one may have side effects, and string annotations are not checked.
+``Optional[X]`` is not expanded into ``X | None``, so ``Optional[int] | int`` is not
+reported.
+
 
 Opinionated warnings
 ~~~~~~~~~~~~~~~~~~~~
@@ -637,8 +661,9 @@ Users coming from Python 2 may expect the old behavior which might lead
 to bugs.  Use native ``async def`` coroutines or mark intentional
 ``return x`` usage with ``# noqa`` on the same line. ``return None`` is
 allowed, since it does the same as a ``return`` without a value. Functions
-decorated with ``@types.coroutine`` are allowed too, since the value they return
-is the result of awaiting them.
+decorated with ``@types.coroutine``, Twisted's ``@inlineCallbacks`` or Tornado's
+``@gen.coroutine`` are allowed too, since their callers get the returned value as
+the result.
 
 .. _B902:
 
@@ -662,8 +687,8 @@ data classes that only set attributes in an ``__init__`` method, and do
 nothing else. If the attributes should be mutable, define the attributes
 in ``__slots__`` to save per-instance memory and to prevent accidentally
 creating additional attributes on instances. Classes that inherit from another
-class, such as an exception or ``dict``, are not reported, since a namedtuple
-can't replace them.
+class, such as an exception or ``dict``, or that have a metaclass, are not
+reported, since a namedtuple can't replace them.
 
 .. _B904:
 
@@ -741,7 +766,9 @@ so changing one row changes the others. Use a comprehension such as
 ``[[0] * columns for _ in range(rows)]`` to create independent rows.
 This optional check recognizes literal containers and comprehensions as elements,
 including mutable elements inside tuples. It does not infer the types of names or calls.
-Repetition by a literal integer of one or less is not reported.
+Repetition by a literal integer of one or less is not reported, and neither is an
+operand of a comparison, as in ``assert grid == [[0, 0]] * 3``, which nothing can
+change afterwards.
 
 .. _B916:
 
@@ -863,9 +890,60 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: report loop variables read by a generator expression when the
+  function returning it is called inside the loop and the generator is
+  saved in a container (#844).
+* B046: flag a shared mutable buffer in calls such as
+  ``dict.fromkeys(keys, bytearray())``.
+* B023: don't report a function defined in an ``if``, ``try``, ``match`` or
+  nested loop inside the loop if it is only called there, or one whose other
+  calls are recursive.
+* B040: count uses of an exception, and notes added to it, in the handlers of a
+  ``try`` nested in its ``except`` block, such as ``raise other from exc``.
+* B031: don't report a group whose name is rebound to a part of a new container, as in
+  ``group = list(group)[:5]``, or to a value that has nothing to do with the group
+* B018: don't report a tuple, list, set or dict directly in a ``try`` or ``with``
+  block, such as ``os.fork, os.waitpid``, where it may be there only to see a lookup
+  raise. It is still reported if it contains a call or a comparison, as in
+  ``a == b, "message"`` with a forgotten ``assert``, or only constants.
 * B909: don't report an assignment to a literal key that the loop variable was just
   compared with, as in ``if key == "a": d["a"] = 1`` in a loop over ``d``, since it
   replaces the value of an existing key.
+
+26.12.29
+~~~~~~~~
+
+* B024: don't report an abstract base class whose only method is
+  ``__subclasshook__``, such as rich's ``RichRenderable``. It is there for
+  ``isinstance()`` checks, and making the hook abstract would break subclasses.
+* B050: new check for duplicate types in a union, such as ``int | int | float``
+  or ``Union[int, int]`` (#371).
+* B010, B043: don't report ``setattr(x, "__debug__", val)`` and
+  ``delattr(x, "__debug__")``. ``x.__debug__ = val`` is a syntax error, and so
+  is ``del x.__debug__`` from Python 3.14.
+* B903: don't flag classes with a metaclass, as in ``class Connection(metaclass=Singleton)``.
+* B016: report raising a string built by concatenation, as in ``raise "bad value: " + value``.
+* B015: don't report an ordering or membership test directly in a
+  ``with contextlib.suppress(...)``, as in a ``try`` with an ``except``
+* B035: report static attributes, items and other expressions of outer names used
+  as dict comprehension keys, such as ``self.name``
+* B031: check comprehensions too, as in
+  ``[(sum(group), len(list(group))) for _, group in groupby(items)]``. A comprehension
+  in the body of a loop now counts as a nested loop, and one that uses the group's
+  name for its own variable no longer counts as using the group.
+* B901: don't report functions decorated with Twisted's ``@inlineCallbacks`` or
+  Tornado's ``@gen.coroutine``, which pass the returned value on to the caller.
+* B915: don't report a repeated list that is only compared, as in
+  ``assert grid == [[0, 0]] * 3``.
+* B018, B905 and other checks using the shared lookup now recognize
+  optional imports in module-level ``try`` blocks that shadow a builtin,
+  such as ``from helpers import map``. Keep Python 2 compatibility imports
+  such as ``from itertools import izip as zip`` from hiding builtins.
+* B909: detect dictionary mutations while iterating over a dictionary or its
+  views with ``reversed()`` (see #454).
+* B017: report the call form too, as in
+  ``self.assertRaises(Exception, func, arg)`` and
+  ``pytest.raises(Exception, func, arg)``.
 
 26.12.28
 ~~~~~~~~

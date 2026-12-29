@@ -3,6 +3,10 @@ Unused comparisons are flagged except inside exception/warning assertions.
 Expected diagnostics are marked inline.
 """
 
+import contextlib
+from contextlib import suppress
+from contextlib import suppress as skip_errors
+
 assert 1 == 1
 
 1 == 1  # B015: 0
@@ -130,3 +134,42 @@ else:
     a < b  # B015: 4
 finally:
     a < b  # B015: 4
+
+# contextlib.suppress() is a shorter way to write such a try.
+with contextlib.suppress(TypeError):
+    a < b
+
+with suppress(TypeError, ValueError):
+    a not in b
+
+with unrelated(), skip_errors(TypeError):
+    a == b < c
+
+
+def is_orderable(value):
+    with suppress(TypeError):
+        value < value
+        return True
+    return False
+
+
+with suppress(TypeError):
+    a == b  # B015: 4
+
+with suppress():  # B022: 0
+    a < b  # B015: 4
+
+with suppress(TypeError):
+    if condition:
+        a < b  # B015: 8
+
+with other.suppress(TypeError):
+    a < b  # B015: 4
+
+with suppress:
+    a < b  # B015: 4
+
+
+def suppress_is_a_parameter(suppress):
+    with suppress(TypeError):
+        a < b  # B015: 8

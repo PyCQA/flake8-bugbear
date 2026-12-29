@@ -18,11 +18,13 @@ dict.fromkeys(keys, {x for x in range(3)})  # B046: 20
 dict.fromkeys(keys, list())  # B046: 20
 dict.fromkeys(keys, dict())  # B046: 20
 dict.fromkeys(keys, set())  # B046: 20
+dict.fromkeys(keys, bytearray())  # B046: 20
 dict.fromkeys(keys, collections.defaultdict(list))  # B046: 20
 dict.fromkeys(keys, collections.Counter())  # B046: 20
 OrderedDict.fromkeys(keys, [])  # B046: 27
 collections.OrderedDict.fromkeys(keys, [])  # B046: 39
 OrderedDict.fromkeys(keys, value=[])  # B046: 33
+OrderedDict.fromkeys(keys, value=bi.bytearray(4))  # B046: 33
 dict.fromkeys(["a", "b"], [])  # B046: 26
 {}.fromkeys(keys, [])  # B046: 18
 {k: k for k in keys}.fromkeys(keys, {})  # B046: 36
@@ -61,6 +63,7 @@ dict.fromkeys(keys, "")
 dict.fromkeys(keys, ())
 dict.fromkeys(keys, tuple())
 dict.fromkeys(keys, frozenset())
+dict.fromkeys(keys, bytes(4))
 dict.fromkeys(keys, value)
 dict.fromkeys(keys, make_default())
 {}.fromkeys(keys, ())
@@ -91,10 +94,15 @@ dict.fromkeys(keys, col.deque())  # B046: 20
 dict.fromkeys(keys, OD())  # B046: 20
 dict.fromkeys(keys, bi.tuple())
 dict.fromkeys(keys, other.list())
+dict.fromkeys(keys, other.bytearray())
 
 
 def immutable_factory(list):
     return dict.fromkeys(keys, list())
+
+
+def shadowed_bytearray(bytearray):
+    return dict.fromkeys(keys, bytearray())
 
 
 def shadowed_collections_factory(OD):
