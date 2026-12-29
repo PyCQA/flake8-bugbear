@@ -208,20 +208,26 @@ def _defines_a_generator(function_node: ast.FunctionDef) -> bool:
 
 
 def _before_loop_exit(body: list[ast.stmt]) -> Iterator[ast.AST]:
-    """Stores just before the loop ends cannot see another iteration."""
-    if (
-        len(body) >= 2
-        and _always_leaves(body)
-        # A continue only leaves this iteration.
-        and not any(isinstance(n, ast.Continue) for n in ast.walk(body[-1]))
-    ):
-        stmt = body[-2]
-        yield stmt.value if isinstance(stmt, ast.Expr) else stmt
-    for stmt in body:
+    """Nodes that can only run in the last iteration of this loop."""
+    exits = _always_leaves(body)
+    for stmt in reversed(body):
+        if exits:
+            # A continue can take earlier stores into another iteration.
+            nodes = list(ast.walk(stmt))
+            if not any(isinstance(node, ast.Continue) for node in nodes):
+                yield from nodes
+                continue
+            exits = False
         # A break in a nested loop doesn't end this one.
-        if isinstance(stmt, ast.If):
-            yield from _before_loop_exit(stmt.body)
-            yield from _before_loop_exit(stmt.orelse)
+        if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, *FUNCTION_NODES)):
+            continue
+        for block in (
+            stmt,
+            *getattr(stmt, "handlers", ()),
+            *getattr(stmt, "cases", ()),
+        ):
+            for name in ("body", "orelse", "finalbody"):
+                yield from _before_loop_exit(getattr(block, name, []))
 
 
 def _is_rebound(
@@ -2981,7 +2987,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def _saves_call_result(self, loop_node: ast.AST, name: str) -> bool:
         """Is the result of a direct call saved in a container?"""
-        before_exit = set(_before_loop_exit(getattr(loop_node, "body", [])))
+        body = getattr(loop_node, "body", [])
+        before_exit = set(_before_loop_exit(body))
+        # A container made in the loop may be read in the same iteration.
+        made_in_loop = {bound for stmt in body for bound in _module_bound_names(stmt)}
         parents, names_used, _ = self._scope_reference_index(loop_node)
         for reference in names_used[name]:
             # _immediately_called_functions established that every use is a call.
@@ -2995,17 +3004,21 @@ class BugBearVisitor(ast.NodeVisitor):
                 and parent.func.attr in {"add", "append", "appendleft", "insert"}
                 and parent.args[-1] is call
             ):
-                return True
-            if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
-                target = parent.targets[0]
-            elif isinstance(parent, ast.AnnAssign) and parent.value is call:
-                target = parent.target
+                container = parent.func.value
             else:
-                continue
-            # Slice assignment consumes the iterator.
-            if isinstance(target, ast.Subscript) and not isinstance(
-                target.slice, ast.Slice
-            ):
+                if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+                    target = parent.targets[0]
+                elif isinstance(parent, ast.AnnAssign) and parent.value is call:
+                    target = parent.target
+                else:
+                    continue
+                # Slice assignment consumes the iterator.
+                if not isinstance(target, ast.Subscript) or isinstance(
+                    target.slice, ast.Slice
+                ):
+                    continue
+                container = target.value
+            if not isinstance(container, ast.Name) or container.id not in made_in_loop:
                 return True
         return False
 

@@ -374,6 +374,58 @@ def stop_after_saving(rates, values, done):
         return batches
 
 
+# Both containers are read before the next iteration rebinds the variable.
+def read_in_the_same_iteration(rates, values):
+    totals = []
+    for rate in rates:
+        row = []
+        by_rate = {}
+
+        def convert():
+            return (rate * x for x in values)
+
+        row.append(convert())
+        by_rate[rate] = convert()
+        totals.append([sum(batch) for batch in row])
+        totals.append(sum(by_rate[rate]))
+    return totals
+
+
+# The loop still ends when the store isn't right above the exit.
+def exit_further_down(rates, values):
+    first, second = [], []
+    for rate in rates:
+
+        def convert():
+            return (rate * x for x in values)
+
+        first.append(convert())
+        if values:
+            second.append(convert())
+        print("done")
+        break
+    return first, second
+
+
+def continue_between_stores(rates, values):
+    out = []
+    for rate in rates:
+
+        def before_continue():
+            # The generator's target doesn't rebind the outer container.
+            return (rate * out for out in values)  # B023: 20, "rate"
+
+        def after_continue():
+            return (rate * x for x in values)
+
+        out.append(before_continue())
+        if not rate:
+            continue
+        out.append(after_continue())
+        break
+    return out
+
+
 # still an error: a call above the `def` invokes the binding the previous
 # iteration left behind
 for _ in range(10):
