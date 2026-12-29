@@ -889,6 +889,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B040: count uses of an exception, and notes added to it, in the handlers of a
+  ``try`` nested in its ``except`` block, such as ``raise other from exc``.
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
 

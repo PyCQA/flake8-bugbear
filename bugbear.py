@@ -862,7 +862,6 @@ class ExceptBaseExceptionVisitor(ast.NodeVisitor):
 
 @define
 class B040CaughtException:
-    name: str
     has_note: bool
 
 
@@ -1486,7 +1485,8 @@ class BugBearVisitor(ast.NodeVisitor):
     node_window: list[ast.AST] = field(factory=list)
     errors: list[error] = field(factory=list)
     contexts: list[Context] = field(factory=list)
-    b040_caught_exception: B040CaughtException | None = field(default=None)
+    # The caught exceptions that are in scope and not used so far, by name.
+    b040_caught_exceptions: dict[str, B040CaughtException] = field(factory=dict)
 
     NODE_WINDOW_SIZE = 4
     _b023_seen: set[ast.Name] = field(factory=set, init=False)
@@ -1727,11 +1727,12 @@ class BugBearVisitor(ast.NodeVisitor):
             self.generic_visit(node)
             return
 
-        old_b040_caught_exception = self.b040_caught_exception
-        if node.name is None:
-            self.b040_caught_exception = None
-        else:
-            self.b040_caught_exception = B040CaughtException(node.name, False)
+        outer_exceptions = self.b040_caught_exceptions
+        if node.name is not None:
+            self.b040_caught_exceptions = {
+                **outer_exceptions,
+                node.name: B040CaughtException(has_note=False),
+            }
 
         names = self.check_for_b013_b014_b029_b030(node)
 
@@ -1744,12 +1745,16 @@ class BugBearVisitor(ast.NodeVisitor):
 
         self.generic_visit(node)
 
-        if (
-            self.b040_caught_exception is not None
-            and self.b040_caught_exception.has_note
-        ):
+        unused_exceptions = self.b040_caught_exceptions
+        if node.name in unused_exceptions and unused_exceptions[node.name].has_note:
             self.add_error("B040", node)
-        self.b040_caught_exception = old_b040_caught_exception
+        # This handler may have used the exception of one it is nested in, unless
+        # its own exception has the same name.
+        self.b040_caught_exceptions = {
+            name: exception
+            for name, exception in outer_exceptions.items()
+            if name == node.name or name in unused_exceptions
+        }
         imports = self._b008_binding_imports()
         if imports is not None and node.name is not None:
             self._b008_shadow_bindings((node.name,), imports)
@@ -1797,10 +1802,10 @@ class BugBearVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        is_b040_add_note = False
+        b040_note_receiver = None
         if isinstance(node.func, ast.Attribute):
             self.check_for_b005(node)
-            is_b040_add_note = self.check_for_b040_add_note(node.func)
+            b040_note_receiver = self.check_for_b040_add_note(node.func)
         elif isinstance(node.func, ast.Name):
             # Check for getattr/setattr/delattr with constant attribute names
             with suppress(AttributeError, IndexError):
@@ -1853,20 +1858,22 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b917(node)
         self.check_for_b048(node)
 
-        # no need for copying, if used in nested calls it will be set to None
-        current_b040_caught_exception = self.b040_caught_exception
-        if not is_b040_add_note:
-            self.check_for_b040_usage(node.args)
-            self.check_for_b040_usage(node.keywords)
-            if self.b040_caught_exception and _reports_handled_exception(node):
-                self._b040_use_current_exception()
+        # no need for copying, if used in nested calls it will be replaced
+        current_b040_caught_exceptions = self.b040_caught_exceptions
+        self.check_for_b040_usage(node.args)
+        self.check_for_b040_usage(node.keywords)
+        if self.b040_caught_exceptions and _reports_handled_exception(node):
+            self._b040_use_current_exception()
 
         self.generic_visit(node)
 
-        if is_b040_add_note:
-            # Avoid nested calls within the parameter list using the variable itself.
+        if b040_note_receiver is not None:
+            # A note about the exception itself doesn't use it.
             # e.g. `e.add_note(str(e))`
-            self.b040_caught_exception = current_b040_caught_exception
+            self.b040_caught_exceptions = {
+                **self.b040_caught_exceptions,
+                b040_note_receiver: current_b040_caught_exceptions[b040_note_receiver],
+            }
 
     def _is_mangled_in_class(self, name: str) -> bool:
         return (
@@ -3914,7 +3921,7 @@ class BugBearVisitor(ast.NodeVisitor):
         return False
 
     def _b040_use_current_exception(self) -> None:
-        if self.b040_caught_exception is None:
+        if not self.b040_caught_exceptions:
             return
         # A nested bare except leaves the outer name in scope, but a bare
         # raise or logger.exception() refers to the innermost exception.
@@ -3922,19 +3929,26 @@ class BugBearVisitor(ast.NodeVisitor):
             for node in reversed(context.stack):
                 if isinstance(node, ast.ExceptHandler):
                     if node.name is not None:
-                        self.b040_caught_exception = None
+                        self._b040_use_exceptions({node.name})
                     return
 
-    def check_for_b040_add_note(self, node: ast.Attribute) -> bool:
+    def _b040_use_exceptions(self, names: set[str]) -> None:
+        self.b040_caught_exceptions = {
+            name: exception
+            for name, exception in self.b040_caught_exceptions.items()
+            if name not in names
+        }
+
+    def check_for_b040_add_note(self, node: ast.Attribute) -> str | None:
+        """Name of the caught exception that `node` adds a note to, if it does."""
         if (
             node.attr == "add_note"
             and isinstance(node.value, ast.Name)
-            and self.b040_caught_exception
-            and node.value.id == self.b040_caught_exception.name
+            and node.value.id in self.b040_caught_exceptions
         ):
-            self.b040_caught_exception.has_note = True
-            return True
-        return False
+            self.b040_caught_exceptions[node.value.id].has_note = True
+            return node.value.id
+        return None
 
     def check_for_b040_usage(
         self, node: ast.expr | list[ast.expr] | list[ast.keyword] | None
@@ -3948,13 +3962,12 @@ class BugBearVisitor(ast.NodeVisitor):
             else:
                 yield from ast.walk(node)
 
-        if not self.b040_caught_exception or node is None:
+        if not self.b040_caught_exceptions or node is None:
             return
 
-        for n in superwalk(node):
-            if isinstance(n, ast.Name) and n.id == self.b040_caught_exception.name:
-                self.b040_caught_exception = None
-                break
+        self._b040_use_exceptions(
+            {n.id for n in superwalk(node) if isinstance(n, ast.Name)}
+        )
 
     def _get_assigned_names(
         self, loop_node: ast.For | ast.AsyncFor | ast.While
