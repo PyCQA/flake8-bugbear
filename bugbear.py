@@ -3918,8 +3918,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b903(self, node: ast.ClassDef) -> None:
         # a namedtuple can't stand in for a subclass of something else, like an
-        # exception or a dict
-        if any(not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases):
+        # exception or a dict, or for a class with a metaclass
+        if node.keywords or any(
+            not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases
+        ):
             return
 
         body = node.body
