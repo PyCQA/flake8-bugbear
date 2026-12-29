@@ -891,6 +891,8 @@ UNRELEASED
 
 * B046: flag a shared mutable buffer in calls such as
   ``dict.fromkeys(keys, bytearray())``.
+* B031: don't report a group whose name is rebound to a part of a new container, as in
+  ``group = list(group)[:5]``, or to a value that has nothing to do with the group
 
 26.12.29
 ~~~~~~~~

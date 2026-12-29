@@ -3299,28 +3299,52 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return False
 
-        # Rebinding the name to a new container makes it reusable, whatever
-        # the container is built from, e.g. `group = tuple(map(f, group))`.
-        # Calls such as `iter(group)` or `map(f, group)` are not included: they
-        # may still wrap the original generator.
-        value = node.value
-        if not any(isinstance(t, ast.Name) and t.id == group_name for t in targets):
+        return (
+            node.value is not None
+            and any(isinstance(t, ast.Name) and t.id == group_name for t in targets)
+            and not self._may_hold_b031_group(node.value, group_name)
+        )
+
+    def _may_hold_b031_group(self, value: ast.expr, group_name: str) -> bool:
+        """Whether the result of ``value`` may be, contain or wrap the group.
+
+        A new container doesn't, whatever it is built from, as in
+        ``tuple(map(f, group))``, and neither does a part of one, as in
+        ``list(group)[:5]``. Calls such as ``iter(group)`` or ``map(f, group)``
+        may still wrap the original generator.
+        """
+        if isinstance(value, EAGER_COMPREHENSION_NODES):
             return False
-        if isinstance(value, (ast.ListComp, ast.SetComp, ast.DictComp)):
-            return True
         if isinstance(value, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
             # `[*group]` is a copy, but `[group]` holds the original generator.
-            return not any(
+            return any(
                 isinstance(child, ast.Name) and child.id == group_name
                 for child in ast.iter_child_nodes(value)
             )
-        return (
+        if (
             isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name)
             and value.func.id in {"list", "tuple", "set", "frozenset", "dict", "sorted"}
             # A parameter or module binding of that name need not build a container.
             and self._bare_name_is_from("builtins", value.func.id, module_level=True)
             and not self._is_locally_shadowed("builtins", value.func.id, value.func.id)
+        ):
+            return False
+        # The result of these is one of the parts, or built from them.
+        parts: list[ast.expr] | None = None
+        if isinstance(value, ast.Subscript):
+            parts = [value.value]
+        elif isinstance(value, ast.BinOp):
+            parts = [value.left, value.right]
+        elif isinstance(value, ast.BoolOp):
+            parts = value.values
+        elif isinstance(value, ast.IfExp):
+            parts = [value.body, value.orelse]
+        if parts is not None:
+            return any(self._may_hold_b031_group(part, group_name) for part in parts)
+        return any(
+            isinstance(child, ast.Name) and child.id == group_name
+            for child in ast.walk(value)
         )
 
     def _check_b031_group_usages(
