@@ -1027,3 +1027,43 @@ def recursive_functions(trees, handlers):
             return tree  # B023: 19, "tree"
 
         called_in_default()
+
+
+# A lambda with a name is no different from a `def`.
+def only_called_lambdas(rates, values):
+    for rate in rates:
+        scale = lambda x: x * rate
+        print(scale(1), [scale(value) for value in values])
+
+        if rate > 1:
+            negative: object = lambda x: -x * rate
+            print(negative(1))
+
+
+def escaping_lambdas(rates, values):
+    saved = []
+    for rate in rates:
+        appended = lambda x: x * rate  # B023: 33, "rate"
+        print(appended(1))
+        saved.append(appended)
+
+        generator = lambda: (x * rate for x in values)  # B023: 33, "rate"
+        saved.append(generator())
+        lazy_map = lambda: map(lambda x: x * rate, values)  # B023: 45, "rate"
+        saved.append(lazy_map())
+        returned = lambda: lambda x: x * rate  # B023: 41, "rate"
+        saved.append(returned())
+
+        if rate > 1:
+            from_earlier_iteration = lambda: rate  # B023: 45, "rate"
+        print(from_earlier_iteration())
+
+        rebound = lambda: rate  # B023: 26, "rate"
+        print(rebound())
+        rebound = None
+
+        after_the_loop = lambda: rate  # B023: 33, "rate"
+        print(after_the_loop())
+
+    print(after_the_loop())
+    return saved

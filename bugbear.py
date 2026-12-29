@@ -232,13 +232,30 @@ def _before_loop_exit(body: list[ast.stmt]) -> Iterator[ast.AST]:
 
 
 def _is_rebound(
-    name: str, names_used: dict[str, list[ast.Name]], parents: dict[int, ast.AST]
+    name: str,
+    names_used: dict[str, list[ast.Name]],
+    parents: dict[int, ast.AST],
+    definitions: list[ast.FunctionDef | ast.Lambda],
 ) -> bool:
-    """Is `name` bound anywhere in this scope other than by the definition?"""
+    """Is `name` bound anywhere in this scope other than by the definitions?"""
     return any(
         isinstance(reference.ctx, (ast.Store, ast.Del))
+        and _assigned_lambda(parents[id(reference)])[1] not in definitions
         for reference in names_used.get(name, ())
     )
+
+
+def _assigned_lambda(node: ast.AST) -> tuple[str, ast.Lambda | None]:
+    """The name and the lambda if `node` is ``name = lambda: ...``."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target = node.targets[0]
+    elif isinstance(node, ast.AnnAssign):
+        target = node.target
+    else:
+        return "", None
+    if isinstance(target, ast.Name) and isinstance(node.value, ast.Lambda):
+        return target.id, node.value
+    return "", None
 
 
 @define(slots=False, unsafe_hash=False)
@@ -2925,7 +2942,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
             # a function that is only ever *called* in the loop body cannot
             # outlive the iteration its free variables were assigned in
-            if isinstance(node, ast.FunctionDef) and node in immediately_called:
+            if (
+                isinstance(node, (ast.FunctionDef, ast.Lambda))
+                and node in immediately_called
+            ):
                 safe_functions.append(node)
 
             if not isinstance(node, FUNCTION_NODES):
@@ -3143,7 +3163,7 @@ class BugBearVisitor(ast.NodeVisitor):
             | ast.ListComp
             | ast.DictComp
         ),
-    ) -> set[ast.FunctionDef]:
+    ) -> set[ast.FunctionDef | ast.Lambda]:
         """Functions defined in the loop that cannot outlive an iteration.
 
         A function defined in a loop is only subject to the late-binding gotcha
@@ -3162,7 +3182,10 @@ class BugBearVisitor(ast.NodeVisitor):
         # `async def` builds a coroutine and calling a generator function builds
         # a generator: both defer the body, so the free variables are read after
         # the loop has moved on. A decorator may stash the original as well.
-        candidates: dict[str, list[tuple[ast.FunctionDef, list[ast.stmt]]]] = {}
+        # `name = lambda: ...` is the same as a `def`, unless its result is lazy.
+        candidates: dict[
+            str, list[tuple[ast.FunctionDef | ast.Lambda, list[ast.stmt]]]
+        ] = {}
         for block in _blocks_in_scope(body):
             for statement in _statements_through_with(block):
                 if (
@@ -3171,18 +3194,26 @@ class BugBearVisitor(ast.NodeVisitor):
                     and not _defines_a_generator(statement)
                 ):
                     candidates.setdefault(statement.name, []).append((statement, block))
+                    continue
+                name, function = _assigned_lambda(statement)
+                if (
+                    function
+                    and not _has_generator(function)
+                    and not any(self._names_looked_up_later(function.body))
+                ):
+                    candidates.setdefault(name, []).append((function, block))
         if not candidates:
             return set()
 
         parents, names_used, called_names = self._scope_reference_index(loop_node)
 
-        safe: set[ast.FunctionDef] = set()
+        safe: set[ast.FunctionDef | ast.Lambda] = set()
         for name, found in candidates.items():
             # matching a reference by its identifier alone is only sound while
             # nothing but these definitions binds the name in this scope
-            if _is_rebound(name, names_used, parents):
-                continue
             definitions = [definition for definition, _ in found]
+            if _is_rebound(name, names_used, parents, definitions):
+                continue
             # A call outside the block of the definition can run in an iteration
             # that skips it or, in the `else` suite of the loop, once the loop is
             # over, so it doesn't keep the function inside its iteration.
@@ -3194,7 +3225,8 @@ class BugBearVisitor(ast.NodeVisitor):
             references = [
                 reference
                 for reference in names_used.get(name, ())
-                if not self._is_recursive_call(
+                if isinstance(reference.ctx, ast.Load)
+                and not self._is_recursive_call(
                     reference, definitions, parents, called_names
                 )
             ]
@@ -3255,7 +3287,7 @@ class BugBearVisitor(ast.NodeVisitor):
     @staticmethod
     def _is_recursive_call(
         reference: ast.Name,
-        definitions: list[ast.FunctionDef],
+        definitions: list[ast.FunctionDef | ast.Lambda],
         parents: dict[int, ast.AST],
         called_names: set[int],
     ) -> bool:
@@ -3277,7 +3309,7 @@ class BugBearVisitor(ast.NodeVisitor):
     def _is_call_within_the_iteration(
         self,
         reference: ast.Name,
-        definition: ast.FunctionDef,
+        definition: ast.FunctionDef | ast.Lambda,
         loop_node: ast.AST,
         parents: dict[int, ast.AST],
         called_names: set[int],
