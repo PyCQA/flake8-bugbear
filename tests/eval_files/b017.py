@@ -28,10 +28,10 @@ class Foobar(unittest.TestCase):
             raise Exception("Evil I say!")
         with raises(Exception):  # B017: 8
             raise Exception("Evil I say!")
-        # These are evil as well but we are only testing inside a with statement
-        self.assertRaises(Exception, lambda x, y: x / y, 1, y=0)
-        pytest.raises(Exception, lambda x, y: x / y, 1, y=0)
-        raises(Exception, lambda x, y: x / y, 1, y=0)
+        # The call form is just as broad
+        self.assertRaises(Exception, lambda x, y: x / y, 1, y=0)  # B017: 8
+        pytest.raises(Exception, lambda x, y: x / y, 1, y=0)  # B017: 8
+        raises(Exception, lambda x, y: x / y, 1, y=0)  # B017: 8
 
     def context_manager_raises(self) -> None:
         with self.assertRaises(Exception) as ex:
@@ -144,3 +144,55 @@ class Foobar(unittest.TestCase):
         # two offending items still give a single error
         with pytest.raises(Exception), self.assertRaises(Exception):  # B017: 8
             Foo()
+
+    def call_form(self, args):
+        self.assertRaises(BaseException, Foo)  # B017: 8
+        self.assertRaises((ValueError, Exception), Foo, 1)  # B017: 8
+        pytest.raises((BaseException,), Foo, 1)  # B017: 8
+        # pytest.raises returns the exception info, which can still be checked
+        info = pytest.raises(Exception, Foo)
+        assert raises(Exception, Foo).type is ValueError
+        # the second argument may not be a callable here
+        self.assertRaises(Exception, *args)
+        pytest.raises(*args, Foo)
+        # only one argument, so this builds the context manager
+        self.assertRaises(Exception)
+        return pytest.raises(Exception, Foo)
+
+    def call_form_with_parameters(self, pytest, Exception=ValueError):
+        # this `Exception` and this `pytest` are whatever the caller passes
+        self.assertRaises(Exception, Foo)
+        self.assertRaises((Exception, KeyError), Foo, 1)
+        pytest.raises(BaseException, Foo)
+        self.assertRaises(BaseException, Foo)  # B017: 8
+        raises((Exception, BaseException), Foo)  # B017: 8
+
+    def call_form_with_local_names(self):
+        BaseException = ValueError
+        pytest = Foo()
+        self.assertRaises(BaseException, Foo)
+        pytest.raises(Exception, Foo)
+        self.assertRaises((BaseException, Exception), Foo)  # B017: 8
+
+    def call_form_with_local_import(self):
+        import pytest
+
+        pytest.raises(Exception, Foo)  # B017: 8
+
+    def call_form_with_other_bindings(self, errors, error):
+        for BaseException in errors:
+            self.assertRaises(BaseException, Foo)
+        if Exception := error:
+            self.assertRaises(Exception, Foo)
+        with Foo() as pytest:
+            pytest.raises(KeyboardInterrupt, Foo)
+        raises((Exception, BaseException), Foo)
+
+
+class RaisesInClassBody:
+    pytest = Foo()
+    pytest.raises(Exception, Foo)
+
+    def method(self):
+        # the class attribute is not visible here
+        pytest.raises(Exception, Foo)  # B017: 8

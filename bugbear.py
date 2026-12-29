@@ -23,7 +23,7 @@ import pycodestyle  # type: ignore
 from attrs import define, field
 from flake8.exceptions import PluginExecutionFailed
 
-__version__ = "26.12.27"
+__version__ = "26.12.29"
 
 LOG = logging.getLogger("flake8.bugbear")
 CONTEXTFUL_NODES = (
@@ -39,6 +39,7 @@ CONTEXTFUL_NODES = (
 )
 FUNCTION_NODES = (ast.AsyncFunctionDef, ast.FunctionDef, ast.Lambda)
 EAGER_COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.DictComp)
+COMPREHENSION_NODES = (*EAGER_COMPREHENSION_NODES, ast.GeneratorExp)
 B023_ITERATOR_CONSUMERS = {
     "all",
     "any",
@@ -61,6 +62,11 @@ B023_ITERTOOLS_FUNCTIONS = {
     "starmap",
     "takewhile",
 }
+# Python 2 compatibility imports like itertools.izip fail on Python 3,
+# and six.moves.zip is the builtin.
+PY2_BUILTIN_MODULES = {"future_builtins", "itertools", "six.moves"}
+# With B023_ITERTOOLS_FUNCTIONS, the calls that return a lazy iterator
+B023_LAZY_BUILTINS = {"enumerate", "filter", "iter", "map", "zip"}
 ABC_ABSTRACT_DECORATORS = {
     "abstractclassmethod",
     "abstractmethod",
@@ -132,6 +138,25 @@ B018_ARITHMETIC_OPERATORS = (
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
 B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
 B018_DISPLAYS = (ast.List, ast.Set, ast.Dict, ast.Tuple)
+# Everything a dict comprehension key can consist of without being computed anew
+# for each item, as long as its names aren't bound by the comprehension.
+B035_STATIC_NODES = (
+    ast.Attribute,
+    ast.BinOp,
+    ast.BoolOp,
+    ast.Constant,
+    ast.FormattedValue,
+    ast.JoinedStr,
+    ast.Name,
+    ast.Slice,
+    ast.Subscript,
+    ast.Tuple,
+    ast.UnaryOp,
+    ast.boolop,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+)
 B018_RAISING_BLOCKS = (
     ast.Try,
     ast.With,
@@ -139,6 +164,12 @@ B018_RAISING_BLOCKS = (
     ast.TryStar,
 )
 B908_pytest_functions = {"raises", "warns"}
+# Decorators that turn a generator into a coroutine, so its caller gets the value
+# it returns, as (package, module, name).
+B901_COROUTINE_DECORATORS = (
+    ("twisted.internet", "defer", "inlineCallbacks"),
+    ("tornado", "gen", "coroutine"),
+)
 B908_unittest_methods = {
     "assertRaises",
     "assertRaisesRegex",
@@ -153,6 +184,14 @@ B902_default_decorators = {"classmethod"}
 class Context(NamedTuple):
     node: ast.AST
     stack: list[ast.AST]
+
+
+def _has_generator(function: ast.Lambda) -> bool:
+    """Can calling ``function`` return a generator that runs its body later?"""
+    return any(
+        isinstance(child, (ast.Yield, ast.YieldFrom, ast.GeneratorExp))
+        for child in ast.walk(function.body)
+    )
 
 
 def _defines_a_generator(function_node: ast.FunctionDef) -> bool:
@@ -729,6 +768,30 @@ def _module_bound_names(stmt: ast.AST) -> Iterator[str]:
         stack.extend(ast.iter_child_nodes(node))
 
 
+def _binds_name(body: list[ast.stmt], name: str, module: str) -> bool:
+    """Whether ``body`` binds ``name``, other than by importing ``<module>`` as it.
+
+    That import is ``import <module>``, ``import <module>.<submodule>`` or
+    ``import <module> as <name>``. The bodies of nested functions and classes
+    are scopes of their own, so they are not looked at.
+    """
+    bound = sum(
+        bound_name == name for stmt in body for bound_name in _module_bound_names(stmt)
+    )
+    imported = sum(
+        (
+            alias.name == module and alias.asname == name
+            if alias.asname
+            else alias.name.partition(".")[0] == module == name
+        )
+        for stmt in body
+        for node in _module_scope_nodes(stmt)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    )
+    return bound > imported
+
+
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
     """Tables of the functions nested in `table`, looking through class bodies and
     the annotation and type parameter scopes of Python 3.12+."""
@@ -1109,11 +1172,22 @@ def _module_scope_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _module_scope_nodes(child)
 
 
+# Walking the whole module once per lookup is quadratic in its size. flake8 checks
+# one module at a time, so only the current one is kept.
+@lru_cache(maxsize=1)
+def _import_statements(module: ast.Module) -> tuple[ast.Import | ast.ImportFrom, ...]:
+    return tuple(
+        node
+        for node in ast.walk(module)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    )
+
+
 def _module_import_names(module: ast.Module, source: str) -> set[str]:
     """Names that ``import <source>`` or ``import <source> as ...`` bind."""
     return {
         alias.asname or alias.name
-        for node in ast.walk(module)
+        for node in _import_statements(module)
         if isinstance(node, ast.Import)
         for alias in node.names
         if alias.name == source
@@ -1128,7 +1202,7 @@ def _module_from_import_aliases(module: ast.Module, source: str) -> dict[str, st
     """
     aliases = {
         alias.asname: alias.name
-        for node in ast.walk(module)
+        for node in _import_statements(module)
         if isinstance(node, ast.ImportFrom)
         and node.level == 0
         and node.module == source
@@ -1191,10 +1265,16 @@ def _module_binding_is_from(
             if _binds_from_source(node, source, name, source_modules, local):
                 is_from = True
                 break
-            # Conditional imports may be compatibility fallbacks. Only extend
-            # the nested rebinding check to assignments.
+            # Optional imports in try blocks can shadow builtins. Leave
+            # version-guarded imports alone (e.g. izip as zip on Python 2).
             if (
-                node is stmt or isinstance(node, (ast.Assign, ast.AnnAssign))
+                node is stmt
+                or isinstance(node, (ast.Assign, ast.AnnAssign))
+                or (
+                    isinstance(stmt, (ast.Try, ast.TryStar))
+                    and isinstance(node, (ast.Import, ast.ImportFrom))
+                    and getattr(node, "module", None) not in PY2_BUILTIN_MODULES
+                )
             ) and _rebinds_elsewhere(node, local):
                 is_from = False
     if is_from is None:
@@ -1351,12 +1431,21 @@ def _body_shadow_state(
     return shadowed
 
 
-def _b915_mutable_element(node: ast.expr) -> bool:
+def _contains_mutable_literal(node: ast.expr) -> bool:
     if isinstance(node, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp)):
         return True
     if isinstance(node, ast.Tuple):
-        return any(_b915_mutable_element(element) for element in node.elts)
+        return any(_contains_mutable_literal(element) for element in node.elts)
     return _is_list_expression(node)
+
+
+def _runs_once(generator: ast.comprehension) -> bool:
+    """Whether a generator assigns a single value, as in `for y in [f(x)]`."""
+    return (
+        isinstance(generator.iter, (ast.List, ast.Tuple))
+        and len(generator.iter.elts) == 1
+        and not isinstance(generator.iter.elts[0], ast.Starred)
+    )
 
 
 def _is_list_expression(node: ast.expr) -> bool:
@@ -1436,6 +1525,11 @@ class BugBearVisitor(ast.NodeVisitor):
     )
     # Names a module (itertools) is imported as in this module.
     _module_names: dict[str, set[str]] = field(factory=dict, init=False)
+    # Whether a scope binds a name itself, apart from importing the module
+    # it stands for, by scope, name and module.
+    _rebound_names: dict[tuple[ast.AST, str, str], bool] = field(
+        factory=dict, init=False
+    )
     # Names imported from a module (itertools) under another name, to the
     # imported name.
     _from_import_aliases: dict[str, dict[str, str]] = field(factory=dict, init=False)
@@ -1445,6 +1539,10 @@ class BugBearVisitor(ast.NodeVisitor):
     _module_classes: dict[str, ast.ClassDef | None] | None = field(
         default=None, init=False
     )
+    # Union nodes (``X | Y`` chains and ``Union[...]``) already flattened into
+    # an enclosing union for B050, so their members are not reported twice.
+    _b050_processed: set[int] = field(factory=set, init=False)
+    _b050_annotation_nodes: set[int] | None = field(default=None, init=False)
 
     # set to "*" when inside a try/except*, for correctly printing errors
     in_trystar: str = field(default="")
@@ -1657,13 +1755,36 @@ class BugBearVisitor(ast.NodeVisitor):
         if imports is not None and node.name is not None:
             self._b008_shadow_bindings((node.name,), imports)
 
+    def _is_only_compared(self) -> bool:
+        """Whether the current node is only part of an operand of a comparison.
+
+        Nothing keeps such an operand, so nothing can change it afterwards.
+        """
+        for parent in reversed(self.node_stack[:-1]):
+            if isinstance(parent, ast.Compare):
+                return True
+            if not isinstance(
+                parent, (ast.BinOp, ast.List, ast.Tuple, ast.Dict, ast.Starred)
+            ):
+                return False
+        return False
+
     def visit_BinOp(self, node: ast.BinOp) -> None:
+        if (
+            isinstance(node.op, ast.BitOr)
+            and id(node) not in self._b050_processed
+            and self._is_in_annotation(node)
+        ):
+            self.check_for_b050(node)
         if isinstance(node.op, ast.Mult):
             for sequence, count in ((node.left, node.right), (node.right, node.left)):
                 if (
                     isinstance(sequence, (ast.List, ast.Tuple))
                     and _b915_can_repeat(count)
-                    and any(_b915_mutable_element(element) for element in sequence.elts)
+                    and any(
+                        _contains_mutable_literal(element) for element in sequence.elts
+                    )
+                    and not self._is_only_compared()
                 ):
                     self.add_error("B915", node)
                     break
@@ -1712,11 +1833,15 @@ class BugBearVisitor(ast.NodeVisitor):
                     and isinstance(node.args[1].value, str)
                     and not iskeyword(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
+                    # `x.__debug__ = val` is a syntax error, and so is
+                    # `del x.__debug__` from Python 3.14.
+                    and node.args[1].value != "__debug__"
                 ):
                     self.add_error(
                         "B010" if node.func.id == "setattr" else "B043", node
                     )
 
+        self.check_for_b017_call(node)
         self.check_for_b026(node)
         self.check_for_b028(node)
         self.check_for_b034(node)
@@ -1823,19 +1948,23 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.generic_visit(node)
 
     def visit_SetComp(self, node: ast.SetComp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.generic_visit(node)
 
     def visit_DictComp(self, node: ast.DictComp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.check_for_b035(node)
         self.generic_visit(node)
 
     def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
         self.check_for_b023(node)
+        self.check_for_b031(node)
         self.generic_visit(node)
 
     def visit_Assert(self, node: ast.Assert) -> None:
@@ -2043,19 +2172,27 @@ class BugBearVisitor(ast.NodeVisitor):
         self.check_for_b033(node)
         self.generic_visit(node)
 
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        if id(node) not in self._b050_processed and self._is_b050_union(node):
+            self.check_for_b050(node)
+        self.generic_visit(node)
+
     def visit_Dict(self, node: ast.Dict) -> None:
         self.check_for_b041(node)
         self.generic_visit(node)
 
     def check_for_b041(self, node: ast.Dict) -> None:
         # Complain if there are duplicate key-value pairs in a dictionary literal.
-        def convert_to_value(item: ast.expr) -> Any:
+        def convert_to_value(item: ast.expr, *, typed: bool = False) -> Any:
             if isinstance(item, ast.Tuple):
-                return tuple(convert_to_value(i) for i in item.elts)
+                return tuple(convert_to_value(i, typed=typed) for i in item.elts)
             if isinstance(item, ast.Name):
                 return B041VariableKeyType(item.id)
             is_static, value = _literal_value(item)
-            return value if is_static else B041UnhandledKeyType()
+            if not is_static:
+                return B041UnhandledKeyType()
+            # 1 and True are the same key, but the type of the last value matters.
+            return (type(value), value) if typed else value
 
         last_values: dict[Any, Any] = {}
         for key_node, value_node in zip(node.keys, node.values, strict=True):
@@ -2064,7 +2201,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 last_values.clear()
                 continue
             key = convert_to_value(key_node)
-            value = convert_to_value(value_node)
+            value = convert_to_value(value_node, typed=True)
             if key in last_values and last_values[key] == value:
                 self.add_error("B041", key_node)
             last_values[key] = value
@@ -2191,9 +2328,26 @@ class BugBearVisitor(ast.NodeVisitor):
         # Names bound in a class body are not visible to the functions nested in it.
         if unused_names and not isinstance(scope, ast.ClassDef):
             unused_names -= self._closure_reads(scope)
+        if unused_names and self._reads_scope_by_name(node.body + node.orelse):
+            return
         for name in sorted(unused_names):
             n = targets.names[name][0]
             self.add_error("B007", n, name)
+
+    def _reads_scope_by_name(self, body: list[ast.stmt]) -> bool:
+        """Whether `body` has a call that can read any variable of its scope:
+        ``locals()``, ``vars()``, or ``eval()`` and ``exec()`` without namespaces."""
+        for stmt in body:
+            for node in children_in_scope(stmt):
+                if not isinstance(node, ast.Call):
+                    continue
+                args = len(node.args) + len(node.keywords)
+                names = {0: {"locals", "vars"}, 1: {"eval", "exec"}}.get(args)
+                if names and self._call_from_module(
+                    node.func, "builtins", names, unbound=True
+                ):
+                    return True
+        return False
 
     def _closure_reads(self, scope: Any) -> set[str]:
         """Names read by functions nested in `scope`, as resolved by CPython:
@@ -2357,30 +2511,47 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
         # An ordering or membership test raises a TypeError for types that don't
-        # support it, so directly in a `try` it may be run only to see it raise.
+        # support it, so directly in a `try` or `with suppress(...)` it may be
+        # run only to see it raise.
         # `==` rarely raises there, and may well be a mistyped `=`.
         statement, parent = self.node_stack[-2], self.node_stack[-3]
-        if (
-            isinstance(parent, (ast.Try, ast.TryStar))
-            and parent.handlers
-            and statement in parent.body
-            and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops)
-        ):
+        if isinstance(parent, (ast.Try, ast.TryStar)):
+            caught = bool(parent.handlers) and statement in parent.body
+        else:
+            caught = isinstance(parent, ast.With) and any(
+                call is not None and call.args
+                for call in map(self._suppress_call, parent.items)
+            )
+        if caught and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops):
             return
         self.add_error("B015", node)
 
     def check_for_b016(self, node: ast.Raise) -> None:
         exc = node.exc
-        # A formatted string is still a string: `raise "bad %s" % x` and
-        # `raise "bad {}".format(x)`.
-        if isinstance(exc, ast.BinOp) and isinstance(exc.op, ast.Mod):
-            exc = exc.left if _is_string(exc.left) else None
-        elif (
+        if exc is None:
+            return
+        # A formatted or concatenated string is still a string:
+        # `raise "bad %s" % x`, `raise "bad {}".format(x)` and `raise "bad " + x`.
+        is_operation = False
+        while isinstance(exc, ast.BinOp) and isinstance(exc.op, (ast.Add, ast.Mod)):
+            exc = exc.left
+            is_operation = True
+        if (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Attribute)
-            and exc.func.attr == "format"
+            and (
+                exc.func.attr == "format"
+                # A single-field f-string can return a str subclass with its
+                # own format_map method.
+                or (
+                    exc.func.attr == "format_map"
+                    and isinstance(exc.func.value, ast.Constant)
+                )
+            )
         ):
             exc = exc.func.value if _is_string(exc.func.value) else None
+        elif is_operation and not _is_string(exc):
+            return
         if isinstance(
             exc,
             (ast.JoinedStr, ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict),
@@ -2432,6 +2603,65 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B017", node)
                 return
 
+    def check_for_b017_call(self, node: ast.Call) -> None:
+        """Checks for the call form, 'assertRaises(Exception, func, arg)' or
+        'pytest.raises(Exception, func, arg)'.
+
+        It calls func right away, so it is as broad as the with form. A
+        `match` or `check` filter needs the with form, since keyword arguments
+        go to func here. Only a standalone call is reported: `pytest.raises`
+        returns the exception info there, which the test can still inspect.
+        A rebound `Exception`, `BaseException` or `pytest` is left alone.
+        """
+        if (
+            len(node.args) < 2
+            or not isinstance(self.node_stack[-2], ast.Expr)
+            or any(isinstance(arg, ast.Starred) for arg in node.args[:2])
+            or not any(
+                isinstance(exc, ast.Name)
+                and exc.id in {"Exception", "BaseException"}
+                and not self._is_rebound(exc.id, "builtins")
+                for exc in _flatten_excepthandler(node.args[0])
+            )
+        ):
+            return
+
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "assertRaises":
+            self.add_error("B017", node)
+        elif self._call_from_module(func, "pytest", {"raises"}) and not (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and self._is_rebound(func.value.id, "pytest")
+        ):
+            self.add_error("B017", node)
+
+    def _is_rebound(self, name: str, module: str) -> bool:
+        """Whether ``name`` may not be the builtin or the module ``<module>`` here.
+
+        That is when an enclosing function takes it as a parameter, or when
+        the module, an enclosing function or the class body the code sits in
+        binds it. Importing ``<module>`` as that name doesn't count.
+        """
+        last_idx = len(self.contexts) - 1
+        for idx, context in enumerate(self.contexts):
+            scope = context.node
+            if isinstance(scope, ast.ClassDef):
+                # methods don't see the names of the class body
+                if idx != last_idx:
+                    continue
+            elif isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if name in _function_arg_names(scope.args):
+                    return True
+            elif not isinstance(scope, ast.Module):
+                continue
+            key = (scope, name, module)
+            if key not in self._rebound_names:
+                self._rebound_names[key] = _binds_name(scope.body, name, module)
+            if self._rebound_names[key]:
+                return True
+        return False
+
     def check_for_b019(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if not self.contexts or not isinstance(self.contexts[-1].node, ast.ClassDef):
             return
@@ -2451,9 +2681,16 @@ class BugBearVisitor(ast.NodeVisitor):
             func = decorator.func if isinstance(decorator, ast.Call) else decorator
             if is_name(func, "classmethod") or is_name(func, "staticmethod"):
                 return
-            if self._call_from_module(
+            cache = self._call_from_module(
                 func, "functools", {"cache", "lru_cache"}, unbound=True
-            ) or self._call_from_module(
+            )
+            if (
+                cache == "lru_cache"
+                and isinstance(decorator, ast.Call)
+                and _lru_cache_disabled(decorator)
+            ):
+                continue
+            if cache or self._call_from_module(
                 func, "async_lru", {"alru_cache"}, unbound=True
             ):
                 self.add_error("B019", decorator)
@@ -2544,7 +2781,11 @@ class BugBearVisitor(ast.NodeVisitor):
         # uses, and then if there are any we check for assignment of those names
         # inside the loop body.
         immediately_called = self._immediately_called_functions(loop_node)
-        safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = []
+        # lambdas that are called in the iteration, but whose results can outlive it
+        kept_results = [*self._functions_called_by_inner_loops(loop_node)]
+        safe_functions: list[ast.AsyncFunctionDef | ast.Lambda | ast.FunctionDef] = [
+            *kept_results
+        ]
         # names bound by the functions a nested function is defined in
         enclosing_names: dict[ast.AST, set[str]] = defaultdict(set)
         suspicious_variables = []
@@ -2561,11 +2802,9 @@ class BugBearVisitor(ast.NodeVisitor):
                             safe_functions.append(arg)
 
                 # an immediately-invoked lambda runs before the iteration ends
-                if isinstance(node.func, ast.Lambda) and not any(
-                    isinstance(child, (ast.Yield, ast.YieldFrom, ast.GeneratorExp))
-                    for child in ast.walk(node.func.body)
-                ):
+                if isinstance(node.func, ast.Lambda) and not _has_generator(node.func):
                     safe_functions.append(node.func)
+                    kept_results.append(node.func)
 
                 # re.sub() and re.subn() call the replacement before they return
                 if self._call_from_module(node.func, "re", {"sub", "subn"}):
@@ -2610,8 +2849,9 @@ class BugBearVisitor(ast.NodeVisitor):
                         *iterator.args,
                         *(keyword.value for keyword in iterator.keywords),
                     ):
-                        if isinstance(arg, FUNCTION_NODES):
+                        if isinstance(arg, ast.Lambda):
                             safe_functions.append(arg)
+                            kept_results.append(arg)
 
                 # check for key=
                 for keyword in node.keywords:
@@ -2663,8 +2903,18 @@ class BugBearVisitor(ast.NodeVisitor):
                 if isinstance(child, FUNCTION_NODES):
                     enclosing_names[child] |= bound_names
 
-            # find unsafe functions
-            if node not in safe_functions:
+            # find unsafe functions, and iterators that a safe one returns
+            is_safe = node in safe_functions
+            late_names: set[ast.Name] = set()
+            if isinstance(node, ast.Lambda) and node in kept_results:
+                late_names.update(self._names_looked_up_later(node.body))
+                # the loop is over when a returned result is read
+                if late_names and any(
+                    isinstance(statement, ast.Return) and node in ast.walk(statement)
+                    for statement in children_in_scope(loop_node)
+                ):
+                    late_names.clear()
+            if not is_safe or late_names:
                 body_nodes = itertools.chain.from_iterable(map(ast.walk, body))
                 shadowed = _names_shadowed_in_nested_functions(body)
                 errors = []
@@ -2678,6 +2928,8 @@ class BugBearVisitor(ast.NodeVisitor):
                         elif isinstance(name.ctx, ast.Store):
                             argnames.add(name.id)
                 for err in errors:
+                    if is_safe and err not in late_names:
+                        continue
                     if err.id not in argnames and err not in self._b023_seen:
                         self._b023_seen.add(err)  # dedupe across nested loops
                         suspicious_variables.append(err)
@@ -2700,6 +2952,86 @@ class BugBearVisitor(ast.NodeVisitor):
         for err in sorted(suspicious_variables, key=lambda n: n.id):
             if err.id in reassigned_in_loop:
                 self.add_error("B023", err, err.id)
+
+    def _names_looked_up_later(self, node: ast.expr) -> Iterator[ast.Name]:
+        """Names in `node` that are only looked up when its value is read.
+
+        In ``(limit, map(lambda v: v < limit, values))`` that is the second
+        ``limit``. The first iterable of a generator expression is evaluated at
+        once, and so are the arguments of a function that isn't lazy.
+        """
+        if isinstance(node, (ast.Tuple, ast.List)):
+            for element in node.elts:
+                yield from self._names_looked_up_later(element)
+        elif isinstance(node, ast.IfExp):
+            yield from self._names_looked_up_later(node.body)
+            yield from self._names_looked_up_later(node.orelse)
+        elif isinstance(node, ast.GeneratorExp):
+            first = node.generators[0].iter
+            yield from self._names_looked_up_later(first)
+            at_once = set(ast.walk(first))
+            for child in ast.walk(node):
+                if isinstance(child, ast.Name) and child not in at_once:
+                    yield child
+        elif isinstance(node, ast.Call) and (
+            self._call_from_module(
+                node.func, "builtins", B023_LAZY_BUILTINS, unbound=True
+            )
+            or self._call_from_module(
+                node.func, "itertools", B023_ITERTOOLS_FUNCTIONS | {"chain", "islice"}
+            )
+        ):
+            for argument in (*node.args, *(kw.value for kw in node.keywords)):
+                if isinstance(argument, ast.Lambda):
+                    for child in ast.walk(argument.body):
+                        if isinstance(child, ast.Name):
+                            yield child
+                else:
+                    yield from self._names_looked_up_later(argument)
+
+    def _functions_called_by_inner_loops(
+        self, loop_node: ast.AST
+    ) -> Iterator[ast.Lambda]:
+        """Lambdas that only the iterator of a loop inside `loop_node` calls.
+
+        In ``for chunk in iter(lambda: f.read(size), b"")`` the iterator is gone
+        when the loop ends, so the lambda doesn't outlive the iteration of
+        `loop_node` it was created in. If the inner loop itself rebinds a name
+        that the lambda uses, the check of the inner loop reports it.
+        """
+        pending = list(ast.iter_child_nodes(loop_node))
+        while pending:
+            node = pending.pop()
+            # the loops in these run when they are called or read
+            if isinstance(node, (*FUNCTION_NODES, ast.GeneratorExp)):
+                continue
+            if isinstance(node, ast.For):
+                yield from self._functions_called_by_iterator(node.iter)
+            # the check of a comprehension only looks at its targets
+            elif isinstance(node, EAGER_COMPREHENSION_NODES) and not any(
+                isinstance(child, ast.NamedExpr) for child in ast.walk(node)
+            ):
+                yield from self._functions_called_by_iterator(node.generators[0].iter)
+            pending.extend(ast.iter_child_nodes(node))
+
+    def _functions_called_by_iterator(self, node: ast.expr) -> Iterator[ast.Lambda]:
+        """Lambdas that are called while `node` is read, but not later.
+
+        The groups of ``groupby()`` still call the key function when they are
+        read, and a generator that a lambda returns still uses its variables.
+        """
+        if not isinstance(node, ast.Call):
+            return
+        arguments: list[ast.expr] = []
+        if self._call_from_module(node.func, "builtins", {"iter"}, unbound=True):
+            arguments = node.args[:1]
+        elif self._call_from_module(
+            node.func, "itertools", B023_ITERTOOLS_FUNCTIONS - {"groupby"}
+        ):
+            arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+        for argument in arguments:
+            if isinstance(argument, ast.Lambda) and not _has_generator(argument):
+                yield argument
 
     def _immediately_called_functions(
         self,
@@ -2920,7 +3252,10 @@ class BugBearVisitor(ast.NodeVisitor):
                         has_abstract_method = True
                         abstract_names.add(child.name)
                 continue
-            has_method = True
+            # `__subclasshook__` is how an ABC without abstract methods answers
+            # isinstance() checks, and it must not be abstract itself
+            if stmt.name != "__subclasshook__":
+                has_method = True
 
             has_abstract_decorator = any(
                 map(is_abstract_decorator, stmt.decorator_list)
@@ -3079,7 +3414,7 @@ class BugBearVisitor(ast.NodeVisitor):
         # Only one case can execute, or none of them if no pattern matches.
         return max(num_usages, *path_usages)
 
-    def _check_b031_group_usage(
+    def _check_b031_group_usage(  # noqa: C901
         self,
         node: ast.AST,
         group_name: str,
@@ -3151,6 +3486,11 @@ class BugBearVisitor(ast.NodeVisitor):
                 node.orelse, group_name, num_usages, repeated
             )
 
+        if isinstance(node, COMPREHENSION_NODES):
+            return self._check_b031_nested_comprehension(
+                node, group_name, num_usages, repeated
+            )
+
         children: Iterable[ast.AST] = ast.iter_child_nodes(node)
         if (
             num_usages == 0
@@ -3173,6 +3513,75 @@ class BugBearVisitor(ast.NodeVisitor):
             num_usages = self._check_b031_optional_usages(
                 child, group_name, num_usages, repeated
             )
+        return num_usages
+
+    def _check_b031_nested_comprehension(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        """Check a comprehension in code that can already use the group."""
+        first = node.generators[0]
+        num_usages = self._check_b031_group_usage(
+            first.iter, group_name, num_usages, repeated
+        )
+        if any(
+            name.id == group_name
+            for generator in node.generators
+            for name in _assignment_name_nodes(generator.target)
+        ):
+            # Apart from the first iterable, the name is the comprehension's own.
+            return num_usages
+        return self._check_b031_comprehension_usages(
+            node, 0, group_name, num_usages, repeated or not _runs_once(first)
+        )
+
+    def _check_b031_comprehension_usages(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+        index: int,
+        group_name: str,
+        num_usages: int,
+        repeated: bool,
+    ) -> int:
+        """Check what a comprehension runs for each item of `generators[index]`.
+
+        The generators after it are nested loops, so anything after the first of
+        those may use the group again for each of its items.
+        """
+        generators = node.generators[index:]
+        for position, generator in enumerate(generators):
+            if position > 0:
+                runs_once = _runs_once(generator)
+                rebinds_name = any(
+                    name.id == group_name
+                    for name in _assignment_name_nodes(generator.target)
+                )
+                num_usages = self._check_b031_group_usage(
+                    generator.iter,
+                    group_name,
+                    num_usages,
+                    # `for group in [list(group)]` replaces the group right away,
+                    # so an outer loop finds the new value the next time.
+                    repeated and not (rebinds_name and runs_once),
+                )
+                if rebinds_name:
+                    return num_usages
+                repeated = repeated or not runs_once
+            for condition in generator.ifs:
+                num_usages = self._check_b031_group_usage(
+                    condition, group_name, num_usages, repeated
+                )
+        results = (
+            (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        )
+        for result in results:
+            if result is not None:
+                num_usages = self._check_b031_group_usage(
+                    result, group_name, num_usages, repeated
+                )
         return num_usages
 
     def _bare_name_is_from(
@@ -3316,18 +3725,35 @@ class BugBearVisitor(ast.NodeVisitor):
                 return name
         return None
 
-    def check_for_b031(self, loop_node: ast.For) -> None:  # noqa: C901
+    def check_for_b031(
+        self,
+        node: ast.For | ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+    ) -> None:
         """Check that `itertools.groupby` isn't iterated over more than once.
 
         We emit a warning when the generator returned by `groupby()` is used
         more than once inside a loop body or when it's used in a nested loop.
+        A comprehension counts as a loop, with its conditions and result as the body.
+        """
+        if isinstance(node, ast.For):
+            group_name = self._b031_group_name(node.target, node.iter)
+            if group_name is not None:
+                self._b031_left_usages = 0
+                self._check_b031_group_usages(node.body, group_name)
+            return
+        for index, generator in enumerate(node.generators):
+            group_name = self._b031_group_name(generator.target, generator.iter)
+            if group_name is not None:
+                self._b031_left_usages = 0
+                self._check_b031_comprehension_usages(node, index, group_name, 0, False)
+
+    def _b031_group_name(self, target: ast.expr, node: ast.expr) -> str | None:
+        """Name of the group in `for <key>, <group> in groupby(...)`, else ``None``.
+
         A bare ``groupby()`` counts only when that name is itertools or unbound,
         as does ``gb()`` after ``from itertools import groupby as gb``, unless
         an enclosing function or class rebinds it.
         """
-        # for <target> in <node>: ...
-        target: ast.expr = loop_node.target
-        node = loop_node.iter
         # for <index>, <target> in enumerate(<node>): ...
         if (
             isinstance(node, ast.Call)
@@ -3340,30 +3766,27 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             target = target.elts[1]
             node = node.args[0]
-        if isinstance(node, ast.Call):
+        if not isinstance(node, ast.Call):
+            return None
+        if (
+            isinstance(node.func, ast.Name)
+            and self._imported_name("itertools", node.func.id) == "groupby"
+            and self._bare_name_is_from("itertools", "groupby", local=node.func.id)
+            and not self._is_locally_shadowed("itertools", "groupby", node.func.id)
+        ) or (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr == "groupby"
+            and self._is_module_name(node.func.value, "itertools")
+        ):
+            # We have an invocation of groupby which is a simple unpacking
             if (
-                isinstance(node.func, ast.Name)
-                and self._imported_name("itertools", node.func.id) == "groupby"
-                and self._bare_name_is_from("itertools", "groupby", local=node.func.id)
-                and not self._is_locally_shadowed("itertools", "groupby", node.func.id)
-            ) or (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "groupby"
-                and self._is_module_name(node.func.value, "itertools")
+                isinstance(target, (ast.Tuple, ast.List))
+                and len(target.elts) == 2
+                and isinstance(target.elts[1], ast.Name)
             ):
-                # We have an invocation of groupby which is a simple unpacking
-                if (
-                    isinstance(target, (ast.Tuple, ast.List))
-                    and len(target.elts) == 2
-                    and isinstance(target.elts[1], ast.Name)
-                ):
-                    group_name = target.elts[1].id
-                else:
-                    # Ignore any `groupby()` invocation that isn't a 2-target unpacking
-                    return
-
-                self._b031_left_usages = 0
-                self._check_b031_group_usages(loop_node.body, group_name)
+                return target.elts[1].id
+        # Ignore any `groupby()` invocation that isn't a 2-target unpacking
+        return None
 
     def check_for_b048(self, node: ast.Call) -> None:
         # `str.find()`/`rfind()` return -1 when the substring is missing, which
@@ -3375,10 +3798,29 @@ class BugBearVisitor(ast.NodeVisitor):
             and node.func.attr in ("find", "rfind")
             and (node.args or node.keywords)
             and _fits_str_find(node)
+            and self._is_used_as_boolean(node)
         ):
             return
-        if self._is_used_as_boolean(node):
-            self.add_error("B048", node)
+        # BeautifulSoup accepts a compiled pattern as a tag filter.
+        if node.args and self._is_compiled_regex(node.args[0]):
+            return
+        self.add_error("B048", node)
+
+    def _is_compiled_regex(self, node: ast.expr) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if not self._call_from_module(func, "re", {"compile"}):
+            return False
+        # The resolver checks shadowing for bare names, but not module aliases.
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            module = func.value.id
+            return not any(
+                isinstance(ctx.node, FUNCTION_NODES)
+                and module in _function_arg_names(ctx.node.args)
+                for ctx in self.contexts
+            )
+        return True
 
     def _is_used_as_boolean(self, node: ast.expr) -> bool:
         # node is the node currently being visited, so it sits on top of the
@@ -3424,6 +3866,8 @@ class BugBearVisitor(ast.NodeVisitor):
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
+        if node.value is not None:
+            finder.visit(node.value)
         for gen in node.generators:
             yield from names_from_assignments(gen.target)
             finder.visit(gen.ifs)
@@ -3444,11 +3888,31 @@ class BugBearVisitor(ast.NodeVisitor):
         is_static, value = _literal_value(node.key)
         if is_static:
             self.add_error("B035", node.key, value)
-        elif isinstance(node.key, ast.Name):
-            if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
-                node
-            ):
-                self.add_error("B035", node.key, node.key.id)
+        elif all(isinstance(part, B035_STATIC_NODES) for part in ast.walk(node.key)):
+            own_names = set(self._get_dict_comp_loop_and_named_expr_var_names(node))
+            key_names = {n.id for n in ast.walk(node.key) if isinstance(n, ast.Name)}
+            if not key_names & own_names and not self._b035_key_may_change(node):
+                self.add_error("B035", node.key, ast.unparse(node.key))
+
+    def _b035_key_may_change(self, node: ast.DictComp) -> bool:
+        """Whether running the comprehension can change an attribute or item that
+        the key reads: it iterates over that object, like `reader` for the key
+        `reader.line_num`, or the object is part of a call."""
+        owners = {
+            ast.unparse(part.value)
+            for part in ast.walk(node.key)
+            if isinstance(part, (ast.Attribute, ast.Subscript))
+        }
+        for part in ast.walk(node) if owners else ():
+            if isinstance(part, ast.comprehension):
+                used: Iterable[ast.AST] = [part.iter]
+            elif isinstance(part, ast.Call):
+                used = ast.walk(part)
+            else:
+                continue
+            if any(isinstance(n, ast.expr) and ast.unparse(n) in owners for n in used):
+                return True
+        return False
 
     def _b040_use_current_exception(self) -> None:
         if self.b040_caught_exception is None:
@@ -3560,16 +4024,31 @@ class BugBearVisitor(ast.NodeVisitor):
         for child in node.body:
             yield from _loop(node, child)
 
+    def _is_coroutine_decorator(self, decorator: ast.expr) -> bool:
+        """Whether ``decorator`` makes a generator's return value reach its caller."""
+        # The value a `types.coroutine` generator returns is the result of awaiting
+        # it. It can't be an `async def`, which can't both yield and return a value.
+        if self._call_from_module(decorator, "types", {"coroutine"}):
+            return True
+        for package, module, name in B901_COROUTINE_DECORATORS:
+            # "inlineCallbacks", or "defer.inlineCallbacks" after
+            # "import twisted.internet.defer as defer"
+            if self._call_from_module(decorator, f"{package}.{module}", {name}):
+                return True
+            if isinstance(decorator, ast.Attribute) and decorator.attr == name:
+                # "defer.inlineCallbacks" after "from twisted.internet import defer"
+                if self._call_from_module(decorator.value, package, {module}):
+                    return True
+                # "twisted.internet.defer.inlineCallbacks"
+                if _dotted_name(decorator.value) == f"{package}.{module}":
+                    return True
+        return False
+
     def check_for_b901(self, node: ast.FunctionDef) -> None:
         if node.name == "__await__":
             return
 
-        # The value a `types.coroutine` generator returns is the result of awaiting
-        # it. It can't be an `async def`, which can't both yield and return a value.
-        if any(
-            self._call_from_module(decorator, "types", {"coroutine"})
-            for decorator in node.decorator_list
-        ):
+        if any(map(self._is_coroutine_decorator, node.decorator_list)):
             return
 
         # If the user explicitly wrote the 3-argument version of Generator as the
@@ -3747,8 +4226,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b903(self, node: ast.ClassDef) -> None:
         # a namedtuple can't stand in for a subclass of something else, like an
-        # exception or a dict
-        if any(not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases):
+        # exception or a dict, or for a class with a metaclass
+        if node.keywords or any(
+            not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases
+        ):
             return
 
         body = node.body
@@ -3814,6 +4295,10 @@ class BugBearVisitor(ast.NodeVisitor):
                     in_raising_block
                     and _is_useless_operation(node.value)
                     and not _is_constant_display(node.value)
+                    # `a == b, "message"` is likely missing its `assert`
+                    and not any(
+                        isinstance(child, ast.Compare) for child in ast.walk(node.value)
+                    )
                 )
             ) or (
                 isinstance(node.value, ast.Constant)
@@ -3851,13 +4336,10 @@ class BugBearVisitor(ast.NodeVisitor):
                     or (
                         isinstance(node.value, ast.Call)
                         and isinstance(node.value.func, ast.Name)
-                        and node.value.func.id in B018_LAZY_FUNCTIONS
-                        and self._bare_name_is_from("builtins", node.value.func.id)
-                    )
-                    or (
-                        isinstance(node.value, ast.Call)
-                        and isinstance(node.value.func, ast.Name)
-                        and node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
+                        and (
+                            node.value.func.id in B018_LAZY_FUNCTIONS
+                            or node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
+                        )
                         # The builtin unless the nearest scope binding it says otherwise.
                         and not self._is_locally_shadowed(
                             "builtins",
@@ -3890,17 +4372,19 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             self.add_error("B021", node.body[0].value)
 
+    def _suppress_call(self, item: ast.withitem) -> ast.Call | None:
+        """The ``contextlib.suppress(...)`` call that `item` enters, if any."""
+        call = item.context_expr
+        if isinstance(call, ast.Call) and self._call_from_module(
+            call.func, "contextlib", {"suppress"}
+        ):
+            return call
+        return None
+
     def check_for_b022(self, node: ast.With) -> None:
         for item in node.items:
-            item_context = item.context_expr
-            if (
-                isinstance(item_context, ast.Call)
-                and self._call_from_module(
-                    item_context.func, "contextlib", {"suppress"}
-                )
-                == "suppress"
-                and len(item_context.args) == 0
-            ):
+            call = self._suppress_call(item)
+            if call is not None and not call.args:
                 self.add_error("B022", node)
                 return
 
@@ -4360,6 +4844,135 @@ class BugBearVisitor(ast.NodeVisitor):
             else:
                 seen.add(value)
 
+    def _is_in_annotation(self, node: ast.expr) -> bool:
+        """Whether `node` is in an annotation, where ``|`` makes a union."""
+        if self._b050_annotation_nodes is None:
+            roots: list[ast.expr] = []
+            for parent in ast.walk(self.contexts[0].node):
+                for annotation in (
+                    getattr(parent, "annotation", None),
+                    getattr(parent, "returns", None),
+                ):
+                    if annotation is not None:
+                        roots.append(annotation)
+                # ``type X = int | int`` (3.12+) and ``X: TypeAlias = int | int``
+                # are type expressions too, even though the union is the value.
+                value = getattr(parent, "value", None)
+                if isinstance(value, ast.expr) and (
+                    type(parent).__name__ == "TypeAlias"
+                    or (
+                        isinstance(parent, ast.AnnAssign)
+                        and (
+                            (
+                                isinstance(parent.annotation, ast.Name)
+                                and parent.annotation.id == "TypeAlias"
+                            )
+                            or (
+                                isinstance(parent.annotation, ast.Attribute)
+                                and parent.annotation.attr == "TypeAlias"
+                            )
+                        )
+                    )
+                ):
+                    roots.append(value)
+            self._b050_annotation_nodes = {
+                id(child) for root in roots for child in ast.walk(root)
+            }
+        return id(node) in self._b050_annotation_nodes
+
+    def _is_b050_union(self, node: ast.expr) -> bool:
+        if not isinstance(node, ast.Subscript):
+            return False
+        # Cheap pre-check: only ``Union[...]`` / ``typing.Union[...]`` (or an
+        # import alias of them) can match, so most subscripts skip resolving.
+        if isinstance(node.value, ast.Attribute) and node.value.attr != "Union":
+            return False
+        return any(
+            self._call_from_module(node.value, module, {"Union"})
+            for module in ("typing", "typing_extensions")
+        )
+
+    def _b050_members(self, node: ast.expr) -> list[ast.expr]:
+        """Flatten a union into its members.
+
+        ``X | Y`` chains and nested ``Union[...]`` are expanded, so a
+        duplicate is found however the union is spelled. ``Optional[X]`` is
+        deliberately not expanded into ``X | None``: overlapping with an
+        ``Optional`` is left to other linters for now.
+        """
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            self._b050_processed.add(id(node))
+            return self._b050_members(node.left) + self._b050_members(node.right)
+        if self._is_b050_union(node):
+            assert isinstance(node, ast.Subscript)
+            self._b050_processed.add(id(node))
+            elts = (
+                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            )
+            return [member for elt in elts for member in self._b050_members(elt)]
+        return [node]
+
+    def _b050_member_key(
+        self, node: ast.expr, *, in_subscript: bool = False
+    ) -> tuple[Any, ...] | None:
+        """A hashable key for a union member, or ``None`` to skip it.
+
+        Only pure, structurally comparable members are keyed: names,
+        attributes, subscripts such as ``list[int]``, and constants such as
+        ``None``. Calls are skipped, since repeating one may have side
+        effects or return something different. String annotations are
+        skipped too, except inside a subscript, where a string is metadata
+        or a ``Literal`` value rather than a quoted annotation.
+        """
+        if isinstance(node, ast.Name):
+            return ("name", node.id)
+        if isinstance(node, ast.Attribute):
+            base = self._b050_member_key(node.value, in_subscript=in_subscript)
+            return ("attribute", base, node.attr) if base is not None else None
+        if isinstance(node, ast.Subscript):
+            value = self._b050_member_key(node.value, in_subscript=in_subscript)
+            slice_key = self._b050_member_key(node.slice, in_subscript=True)
+            if value is None or slice_key is None:
+                return None
+            return ("subscript", value, slice_key)
+        if isinstance(node, (ast.Tuple, ast.List)):
+            keys = tuple(
+                self._b050_member_key(elt, in_subscript=in_subscript)
+                for elt in node.elts
+            )
+            if any(key is None for key in keys):
+                return None
+            return (type(node).__name__, keys)
+        if isinstance(node, ast.Constant):
+            if node.value is Ellipsis or (
+                isinstance(node.value, str) and not in_subscript
+            ):
+                return None
+            return ("constant", type(node.value).__name__, node.value)
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, (ast.USub, ast.UAdd))
+            and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, (int, float, complex))
+            and not isinstance(node.operand.value, bool)
+        ):
+            number = node.operand.value
+            if isinstance(node.op, ast.USub):
+                number = -number
+            return ("constant", type(number).__name__, number)
+        return None
+
+    def check_for_b050(self, node: ast.expr) -> None:
+        seen: set[tuple[Any, ...]] = set()
+        for member in self._b050_members(node):
+            key = self._b050_member_key(member)
+            if key is None:
+                continue
+            if key in seen:
+                self.add_error("B050", member, ast.unparse(member))
+            else:
+                seen.add(key)
+
     def check_for_b034(self, node: ast.Call) -> None:
         name = self._call_from_module(node.func, "re", {"sub", "subn", "split"})
         if name is None:
@@ -4604,6 +5217,9 @@ class BugBearVisitor(ast.NodeVisitor):
             self.add_error("B044", node, "lambda", "to call it")
         elif kind := _truthy_constant_kind(test):
             self.add_error("B044", node, kind, "the condition")
+        elif sys.version_info >= (3, 14) and isinstance(test, ast.TemplateStr):
+            # Even t"" creates a truthy Template object.
+            self.add_error("B044", node, "t-string", "the condition")
         elif isinstance(test, ast.JoinedStr):
             if any(
                 isinstance(part, ast.Constant) and part.value for part in test.values
@@ -4661,21 +5277,20 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return
 
-        if (
-            _is_list_expression(value)
-            or isinstance(value, (ast.Dict, ast.Set, ast.DictComp, ast.SetComp))
-            or (
-                isinstance(value, ast.Call)
-                and (
-                    self._call_from_module(
-                        value.func, "builtins", {"dict", "list", "set"}, unbound=True
-                    )
-                    or self._call_from_module(
-                        value.func,
-                        "collections",
-                        {"Counter", "OrderedDict", "defaultdict", "deque"},
-                        unbound=True,
-                    )
+        if _contains_mutable_literal(value) or (
+            isinstance(value, ast.Call)
+            and (
+                self._call_from_module(
+                    value.func,
+                    "builtins",
+                    {"bytearray", "dict", "list", "set"},
+                    unbound=True,
+                )
+                or self._call_from_module(
+                    value.func,
+                    "collections",
+                    {"Counter", "OrderedDict", "defaultdict", "deque"},
+                    unbound=True,
                 )
             )
         ):
@@ -4704,7 +5319,7 @@ class BugBearVisitor(ast.NodeVisitor):
             func = iterable.func
             if not (
                 isinstance(func, ast.Name)
-                and func.id in {"iter", "enumerate"}
+                and func.id in {"iter", "enumerate", "reversed"}
                 and self._b909_is_builtin(func)
             ):
                 # Keep the existing alias lookup for a single enumerate() call.
@@ -4723,6 +5338,14 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b909(self, node: ast.For) -> None:
         iterable, enumerated = self._b909_unwrap(node.iter)
+        # Removing or appending items is safe in a loop over `reversed(some_list)`,
+        # so only report what must be a dictionary there.
+        maybe_reversed_list = any(
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id == "reversed"
+            for call in ast.walk(node.iter)
+        )
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = None if enumerated else node.target
         # `d.keys()`, `d.values()` and `d.items()` are views of `d`, not copies
@@ -4743,6 +5366,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 # a value or a (key, value) pair, so `d[target] = ...` can add a key
                 target = None
             iterable = iterable.func.value
+            maybe_reversed_list = False
 
         if not isinstance(iterable, (ast.Name, ast.Attribute)):
             return
@@ -4781,10 +5405,9 @@ class BugBearVisitor(ast.NodeVisitor):
             check_subscript_assignments=check_subscript_assignments,
         )
         checker.visit(node.body)
-        for mutation in itertools.chain.from_iterable(
-            m for m in checker.mutations.values()
-        ):
-            self.add_error("B909", mutation)
+        for mutation in checker.mutations | checker._live:
+            if not maybe_reversed_list or _removes_key(mutation, key):
+                self.add_error("B909", mutation)
 
     def check_for_b910(self, node: ast.Call) -> None:
         if (
@@ -4814,6 +5437,37 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ) and not _has_explicit_strict(node):
             self.add_error("B911", node)
+
+
+def _removes_key(node: ast.stmt | ast.Call, key: str | None) -> bool:
+    """Whether `node` is `del x[key]` or `x.pop(key)`."""
+    if key is None:
+        return False
+    if isinstance(node, ast.Delete):
+        return any(
+            isinstance(target, ast.Subscript) and _to_name_str(target.slice) == key
+            for target in node.targets
+        )
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "pop"
+        and bool(node.args)
+        and _to_name_str(node.args[0]) == key
+    )
+
+
+def _lru_cache_disabled(node: ast.Call) -> bool:
+    # functools clamps negative sizes to zero, which stores no keys.
+    maxsize = (
+        node.args[0]
+        if node.args
+        else next((kw.value for kw in node.keywords if kw.arg == "maxsize"), None)
+    )
+    if maxsize is None:
+        return False
+    _, size = _literal_value(maxsize)
+    return isinstance(size, int) and size <= 0
 
 
 def _has_explicit_strict(node: ast.Call) -> bool:
@@ -4888,12 +5542,15 @@ class B909Checker(ast.NodeVisitor):
         # Assigning to an existing key doesn't change the dictionary's size.
         self.key = key
         self.check_subscript_assignments = check_subscript_assignments
-        self.mutations: dict[
-            int,
-            list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call],
-        ] = defaultdict(list)
-        self._conditional_block = 0
-        self._next_block_id = 0
+        # mutations that reach the next iteration, in source order
+        self.mutations: dict[ast.stmt | ast.Call, None] = {}
+        # mutations on a path that reaches the current statement
+        self._live: dict[ast.stmt | ast.Call, None] = {}
+        # mutations on a path that left the current inner loop with `break`,
+        # or None if it has none
+        self._loop_breaks: dict[ast.stmt | ast.Call, None] | None = None
+        # the same for `continue`, which can still run the loop's else clause
+        self._loop_continues: dict[ast.stmt | ast.Call, None] = {}
         # depth of active try bodies with except/except* handlers
         self._in_try_body = 0
         # depth of loops inside the checked one, which a `break` can belong to
@@ -4901,15 +5558,11 @@ class B909Checker(ast.NodeVisitor):
         # whether the name now refers to another object than the loop's iterable
         self._iterable_rebound = False
 
-    def _new_block(self) -> int:
-        self._next_block_id += 1
-        return self._next_block_id
-
     def _add_mutation(
         self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Call
     ) -> None:
         if not self._iterable_rebound:
-            self.mutations[self._conditional_block].append(node)
+            self._live[node] = None
 
     def _rebinds_iterable(self, targets: list[ast.expr], value: ast.expr) -> bool:
         if not any(_to_name_str(target) == self.name for target in targets):
@@ -5035,11 +5688,20 @@ class B909Checker(ast.NodeVisitor):
         else:
             self.visit(node.target)
             self.visit(node.iter)
+        outer = self._loop_breaks, self._loop_continues
+        self._loop_breaks, self._loop_continues = None, {}
         self._inner_loops += 1
         self._visit_optional_block(node.body)
         self._inner_loops -= 1
+        breaks = self._loop_breaks
+        self._live |= self._loop_continues
+        if breaks is not None:
+            # an earlier iteration may have run before the one that breaks
+            breaks |= self._live
+        self._loop_breaks, self._loop_continues = outer
         # a `break` in the else clause belongs to the outer loop
-        self._visit_optional_block(node.orelse)
+        self._visit_branch(node.orelse)
+        self._live |= breaks or {}
 
     visit_AsyncFor = visit_For
     visit_While = visit_For
@@ -5064,65 +5726,57 @@ class B909Checker(ast.NodeVisitor):
 
     def visit_Match(self, node: ast.Match) -> None:
         self.visit(node.subject)
+        before = self._live
+        after = dict(before)
         for case in node.cases:
+            self._live = dict(before)
             if case.guard is not None:
                 self.visit(case.guard)
-            self._visit_optional_block(case.body)
+            self._visit_branch(case.body)
+            after |= self._live
+        self._live = after
+
+    def _visit_branch(self, body: list[ast.stmt]) -> None:
+        """Visit a block whose rebinding of the iterable ends with it."""
+        iterable_rebound = self._iterable_rebound
+        self.visit(body)
+        self._iterable_rebound = iterable_rebound
 
     def _visit_optional_block(self, body: list[ast.stmt]) -> None:
-        """Visit a block that may not run, so leaving it only clears its mutations."""
-        iterable_rebound = self._iterable_rebound
-        outer_block = self._conditional_block
-        self._conditional_block = first_block = self._new_block()
-        self.visit(body)
-        # Execution continues after the loop from any branch that didn't exit.
-        for block in [b for b in self.mutations if b >= first_block]:
-            self.mutations[outer_block].extend(self.mutations.pop(block))
-        self._conditional_block = outer_block
-        self._iterable_rebound = iterable_rebound
+        """Visit a block that may not run."""
+        before = dict(self._live)
+        self._visit_branch(body)
+        self._live = before | self._live
 
     def visit_If(self, node: ast.If) -> None:
-        iterable_rebound = self._iterable_rebound
         self.visit(node.test)
-        self._conditional_block = self._new_block()
-        self.visit(node.body)
-        self._iterable_rebound = iterable_rebound
-        self._conditional_block = self._new_block()
-        self.visit(node.orelse)
-        self._iterable_rebound = iterable_rebound
-        self._conditional_block = self._new_block()
+        before = dict(self._live)
+        self._visit_branch(node.body)
+        after_body, self._live = self._live, before
+        self._visit_branch(node.orelse)
+        self._live = after_body | self._live
 
     def visit_Try(self, node: ast.Try | ast.TryStar) -> None:
-        iterable_rebound = self._iterable_rebound
+        before = dict(self._live)
         if node.handlers:
             self._in_try_body += 1
         try:
-            self.visit(node.body)
+            self._visit_branch(node.body)
         finally:
             if node.handlers:
                 self._in_try_body -= 1
-        post_body_block = self._conditional_block
-        self._iterable_rebound = iterable_rebound
-        branch_blocks = []
+        # the body can raise before or after any of its mutations
+        raised = before | self._live
+        self._visit_branch(node.orelse)
+        after = self._live
         for handler in node.handlers:
-            self._conditional_block = self._new_block()
+            self._live = dict(raised)
             if handler.type is not None:
                 self.visit(handler.type)
-            self.visit(handler.body)
-            branch_blocks.append(self._conditional_block)
-            self._iterable_rebound = iterable_rebound
-        if node.orelse:
-            self._conditional_block = self._new_block()
-            self.visit(node.orelse)
-            branch_blocks.append(self._conditional_block)
-            self._iterable_rebound = iterable_rebound
-        self._conditional_block = post_body_block
-        # Execution continues after the try from any branch that didn't exit.
-        for block in branch_blocks:
-            self.mutations[post_body_block].extend(self.mutations.pop(block, []))
-        if node.finalbody:
-            self.visit(node.finalbody)
-            self._iterable_rebound = iterable_rebound
+            self._visit_branch(handler.body)
+            after = after | self._live
+        self._live = after
+        self._visit_branch(node.finalbody)
 
     visit_TryStar = visit_Try
 
@@ -5133,12 +5787,19 @@ class B909Checker(ast.NodeVisitor):
 
         for elem in node:
             self.visit(elem)
-            if (
-                isinstance(elem, ast.Return)
-                or (isinstance(elem, ast.Break) and self._inner_loops == 0)
-                or (isinstance(elem, ast.Raise) and self._in_try_body == 0)
+            if isinstance(elem, ast.Continue) and self._inner_loops == 0:
+                self.mutations |= self._live
+                self._live = {}
+            elif isinstance(elem, (ast.Break, ast.Continue)) and self._inner_loops:
+                if isinstance(elem, ast.Break):
+                    self._loop_breaks = (self._loop_breaks or {}) | self._live
+                else:
+                    self._loop_continues |= self._live
+                self._live = {}
+            elif isinstance(elem, (ast.Return, ast.Break)) or (
+                isinstance(elem, ast.Raise) and self._in_try_body == 0
             ):
-                self.mutations[self._conditional_block].clear()
+                self._live = {}
         return node
 
 
@@ -5347,7 +6008,10 @@ def _is_visit_function(node: ast.expr) -> bool:
 def _is_constant_display(node: ast.expr) -> bool:
     """Whether a list, set, dict or tuple display only holds constants."""
     return all(
-        isinstance(child, (*B018_DISPLAYS, ast.Constant, ast.expr_context))
+        isinstance(
+            child,
+            (*B018_DISPLAYS, ast.Constant, ast.UnaryOp, ast.unaryop, ast.expr_context),
+        )
         for child in ast.walk(node)
     )
 
@@ -5737,7 +6401,26 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         if isinstance(node.target, ast.Name) and node.target.id in self.imported_names:
             self.imported_names[node.target.id] = None
-        self.generic_visit(node)
+        self.visit(node.target)
+        self._visit_result(node.value)
+
+    def visit_IfExp(self, node: ast.IfExp) -> None:  # noqa: B906
+        self.visit(node.test)
+        self._visit_result(node.body)
+        self._visit_result(node.orelse)
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> None:  # noqa: B906
+        # An empty literal before the last operand of `or` is never the result,
+        # so only the last operand counts.
+        for value in node.values[:-1]:
+            self.visit(value)
+        self._visit_result(node.values[-1])
+
+    def _visit_result(self, node: ast.expr) -> None:
+        """Visit an expression whose value can become the default itself."""
+        self.arg_depth -= 1
+        self.visit(node)
+        self.arg_depth += 1
 
     def visit_Lambda(self, node: ast.Lambda) -> None:  # noqa: B906
         self.lambda_ids.add(id(node))
@@ -6229,6 +6912,12 @@ error_codes = {
             "B049 `@abstractmethod` is applied to the result of `@{0}`, which raises "
             "`AttributeError`. `@abstractmethod` must be the innermost decorator, "
             "listed after `@{0}`."
+        )
+    ),
+    "B050": Error(
+        message=(
+            "B050 Union should not contain duplicate type {}. Duplicate types "
+            "will be replaced with a single type at runtime."
         )
     ),
     # Warnings disabled by default.

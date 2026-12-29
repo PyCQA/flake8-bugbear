@@ -61,3 +61,20 @@ values = [*items] * count
 # Invalid repetition is left to other tools.
 values = [[]] * 2.0
 values = [[]] * "2"
+
+# Nothing keeps the operand of a comparison, so its rows can't be changed.
+assert grid == [[0, 0]] * 3
+assert [{"id": 1}] * count != rows
+assert grid == [[0]] * 2 + [[1]] * 3
+assert result == ([[0]] * 2, None)
+assert result == {"rows": [[0]] * 2}
+assert result == [*[[0]] * 2, [1]]
+found = [0] in [[0]] * 2
+if first == second == [[]] * count:
+    pass
+
+# These lists are kept, or passed to code that can change them.
+assert (grid := [[0]] * 2) == rows  # B915: 16
+assert fill([[0]] * 2) == rows  # B915: 12
+assert Grid(rows=[[0]] * 2).total == 0  # B915: 17
+same = grid == rows and [[0]] * 2  # B915: 24

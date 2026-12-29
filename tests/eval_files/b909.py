@@ -141,9 +141,8 @@ for _ in foo:
         ...
     break
 
-# should error (?)
 for _ in foo:
-    foo.remove(1) # B909: 4
+    foo.remove(1)
     if bar:
         bar.remove(1)
         break
@@ -688,6 +687,31 @@ for key, value in iter(mydict.items()):
     mydict[key] = value
     mydict.pop(key)  # B909: 4
 
+# Reverse iterators still read the original container.
+for key in reversed(mydict):
+    del mydict[key]  # B909: 4
+for key, value in reversed(mydict.items()):
+    mydict[key] = value
+    mydict.pop(key)  # B909: 4
+for key in reversed(mydict):
+    mydict.pop(key)  # B909: 4
+# Removing items from a list is safe in reverse order.
+for elem in reversed(some_list):
+    some_list.remove(elem)
+for _i, elem in enumerate(reversed(some_list)):
+    some_list.remove(elem)
+for elem in reversed(some_list):
+    some_list.append(elem)
+    some_list.pop()
+for elem in reversed(some_list.copy()):
+    some_list.remove(elem)
+
+
+def shadowed_reversed(items, reversed):
+    for item in reversed(items):
+        items.remove(item)
+
+
 # Neither wrapper makes a copy, in either order.
 for i, elem in enumerate(iter(some_list)):
     some_list[i] = elem
@@ -839,3 +863,68 @@ for x in items:
         if x.bad:
             items.remove(x)
             raise ValueError
+
+
+# Continuing jumps to the next iteration, so a later break/return/raise cannot undo it.
+for x in items:
+    match x:
+        case 1:
+            items.append(x)  # B909: 12
+            continue
+    break
+
+for x in items:
+    try:
+        items.append(x)  # B909: 8
+        continue
+    except ValueError:
+        pass
+    break
+
+for x in items:
+    try:
+        f()
+    except ValueError:
+        items.append(x)  # B909: 8
+        continue
+    break
+
+for x in items:
+    if cond:
+        items.append(x)  # B909: 8
+        continue
+    break
+
+# Unconditional exit after if/else clears surviving branch mutations.
+for x in items:
+    if cond:
+        items.append(x)
+    break
+
+for x in items:
+    if cond:
+        items.append(x)
+    else:
+        items.remove(x)
+    return
+
+for x in items:
+    if cond:
+        items.append(x)
+    raise ValueError
+
+for x in items:
+    if cond:
+        items.append(x)
+    else:
+        pass
+    break
+
+
+def f(items):
+    for x in items:
+        if a:
+            items.remove(x)  # B909: 12
+            if b:
+                continue
+        break

@@ -38,6 +38,17 @@ def still_useless(raises, config, connect):
         (1, 2)  # B018: 8, "Tuple"
     except ValueError:
         [1, "a"]  # B018: 8, "List"
+    with raises(ValueError):
+        (1, -2)  # B018: 8, "Tuple"
+
+
+def missing_assert(self, a, b):
+    with self.subTest():
+        a == b, "should match"  # B018: 8, "Tuple"
+    try:
+        a == b, "should match"  # B018: 8, "Tuple"
+    except ValueError:
+        pass
 
 
 def not_directly_in_the_block(raises, config):
