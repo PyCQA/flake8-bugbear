@@ -134,6 +134,25 @@ B018_ARITHMETIC_OPERATORS = (
 # away, which is what a bare `iter(x)` is usually for.
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
 B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
+# Everything a dict comprehension key can consist of without being computed anew
+# for each item, as long as its names aren't bound by the comprehension.
+B035_STATIC_NODES = (
+    ast.Attribute,
+    ast.BinOp,
+    ast.BoolOp,
+    ast.Constant,
+    ast.FormattedValue,
+    ast.JoinedStr,
+    ast.Name,
+    ast.Slice,
+    ast.Subscript,
+    ast.Tuple,
+    ast.UnaryOp,
+    ast.boolop,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+)
 B018_RAISING_BLOCKS = (
     ast.Try,
     ast.With,
@@ -1475,6 +1494,10 @@ class BugBearVisitor(ast.NodeVisitor):
     _module_classes: dict[str, ast.ClassDef | None] | None = field(
         default=None, init=False
     )
+    # Union nodes (``X | Y`` chains and ``Union[...]``) already flattened into
+    # an enclosing union for B050, so their members are not reported twice.
+    _b050_processed: set[int] = field(factory=set, init=False)
+    _b050_annotation_nodes: set[int] | None = field(default=None, init=False)
 
     # set to "*" when inside a try/except*, for correctly printing errors
     in_trystar: str = field(default="")
@@ -1688,6 +1711,12 @@ class BugBearVisitor(ast.NodeVisitor):
             self._b008_shadow_bindings((node.name,), imports)
 
     def visit_BinOp(self, node: ast.BinOp) -> None:
+        if (
+            isinstance(node.op, ast.BitOr)
+            and id(node) not in self._b050_processed
+            and self._is_in_annotation(node)
+        ):
+            self.check_for_b050(node)
         if isinstance(node.op, ast.Mult):
             for sequence, count in ((node.left, node.right), (node.right, node.left)):
                 if (
@@ -1744,6 +1773,9 @@ class BugBearVisitor(ast.NodeVisitor):
                     and isinstance(node.args[1].value, str)
                     and not iskeyword(node.args[1].value)
                     and not self._is_mangled_in_class(node.args[1].value)
+                    # `x.__debug__ = val` is a syntax error, and so is
+                    # `del x.__debug__` from Python 3.14.
+                    and node.args[1].value != "__debug__"
                 ):
                     self.add_error(
                         "B010" if node.func.id == "setattr" else "B043", node
@@ -2077,6 +2109,11 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_Set(self, node: ast.Set) -> None:
         self.check_for_b033(node)
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        if id(node) not in self._b050_processed and self._is_b050_union(node):
+            self.check_for_b050(node)
         self.generic_visit(node)
 
     def visit_Dict(self, node: ast.Dict) -> None:
@@ -2413,25 +2450,32 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
         # An ordering or membership test raises a TypeError for types that don't
-        # support it, so directly in a `try` it may be run only to see it raise.
+        # support it, so directly in a `try` or `with suppress(...)` it may be
+        # run only to see it raise.
         # `==` rarely raises there, and may well be a mistyped `=`.
         statement, parent = self.node_stack[-2], self.node_stack[-3]
-        if (
-            isinstance(parent, (ast.Try, ast.TryStar))
-            and parent.handlers
-            and statement in parent.body
-            and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops)
-        ):
+        if isinstance(parent, (ast.Try, ast.TryStar)):
+            caught = bool(parent.handlers) and statement in parent.body
+        else:
+            caught = isinstance(parent, ast.With) and any(
+                call is not None and call.args
+                for call in map(self._suppress_call, parent.items)
+            )
+        if caught and any(isinstance(op, B015_RAISING_OPERATORS) for op in node.ops):
             return
         self.add_error("B015", node)
 
     def check_for_b016(self, node: ast.Raise) -> None:
         exc = node.exc
-        # A formatted string is still a string: `raise "bad %s" % x` and
-        # `raise "bad {}".format(x)`.
-        if isinstance(exc, ast.BinOp) and isinstance(exc.op, ast.Mod):
-            exc = exc.left if _is_string(exc.left) else None
-        elif (
+        if exc is None:
+            return
+        # A formatted or concatenated string is still a string:
+        # `raise "bad %s" % x`, `raise "bad {}".format(x)` and `raise "bad " + x`.
+        is_operation = False
+        while isinstance(exc, ast.BinOp) and isinstance(exc.op, (ast.Add, ast.Mod)):
+            exc = exc.left
+            is_operation = True
+        if (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Attribute)
             and (
@@ -2445,6 +2489,8 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ):
             exc = exc.func.value if _is_string(exc.func.value) else None
+        elif is_operation and not _is_string(exc):
+            return
         if isinstance(
             exc,
             (ast.JoinedStr, ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict),
@@ -3086,7 +3132,10 @@ class BugBearVisitor(ast.NodeVisitor):
                         has_abstract_method = True
                         abstract_names.add(child.name)
                 continue
-            has_method = True
+            # `__subclasshook__` is how an ABC without abstract methods answers
+            # isinstance() checks, and it must not be abstract itself
+            if stmt.name != "__subclasshook__":
+                has_method = True
 
             has_abstract_decorator = any(
                 map(is_abstract_decorator, stmt.decorator_list)
@@ -3697,6 +3746,8 @@ class BugBearVisitor(ast.NodeVisitor):
         self, node: ast.DictComp
     ) -> Iterator[str]:
         finder = NamedExprFinder()
+        if node.value is not None:
+            finder.visit(node.value)
         for gen in node.generators:
             yield from names_from_assignments(gen.target)
             finder.visit(gen.ifs)
@@ -3717,11 +3768,31 @@ class BugBearVisitor(ast.NodeVisitor):
         is_static, value = _literal_value(node.key)
         if is_static:
             self.add_error("B035", node.key, value)
-        elif isinstance(node.key, ast.Name):
-            if node.key.id not in self._get_dict_comp_loop_and_named_expr_var_names(
-                node
-            ):
-                self.add_error("B035", node.key, node.key.id)
+        elif all(isinstance(part, B035_STATIC_NODES) for part in ast.walk(node.key)):
+            own_names = set(self._get_dict_comp_loop_and_named_expr_var_names(node))
+            key_names = {n.id for n in ast.walk(node.key) if isinstance(n, ast.Name)}
+            if not key_names & own_names and not self._b035_key_may_change(node):
+                self.add_error("B035", node.key, ast.unparse(node.key))
+
+    def _b035_key_may_change(self, node: ast.DictComp) -> bool:
+        """Whether running the comprehension can change an attribute or item that
+        the key reads: it iterates over that object, like `reader` for the key
+        `reader.line_num`, or the object is part of a call."""
+        owners = {
+            ast.unparse(part.value)
+            for part in ast.walk(node.key)
+            if isinstance(part, (ast.Attribute, ast.Subscript))
+        }
+        for part in ast.walk(node) if owners else ():
+            if isinstance(part, ast.comprehension):
+                used: Iterable[ast.AST] = [part.iter]
+            elif isinstance(part, ast.Call):
+                used = ast.walk(part)
+            else:
+                continue
+            if any(isinstance(n, ast.expr) and ast.unparse(n) in owners for n in used):
+                return True
+        return False
 
     def _b040_use_current_exception(self) -> None:
         if self.b040_caught_exception is None:
@@ -4020,8 +4091,10 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b903(self, node: ast.ClassDef) -> None:
         # a namedtuple can't stand in for a subclass of something else, like an
-        # exception or a dict
-        if any(not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases):
+        # exception or a dict, or for a class with a metaclass
+        if node.keywords or any(
+            not (isinstance(b, ast.Name) and b.id == "object") for b in node.bases
+        ):
             return
 
         body = node.body
@@ -4158,17 +4231,19 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             self.add_error("B021", node.body[0].value)
 
+    def _suppress_call(self, item: ast.withitem) -> ast.Call | None:
+        """The ``contextlib.suppress(...)`` call that `item` enters, if any."""
+        call = item.context_expr
+        if isinstance(call, ast.Call) and self._call_from_module(
+            call.func, "contextlib", {"suppress"}
+        ):
+            return call
+        return None
+
     def check_for_b022(self, node: ast.With) -> None:
         for item in node.items:
-            item_context = item.context_expr
-            if (
-                isinstance(item_context, ast.Call)
-                and self._call_from_module(
-                    item_context.func, "contextlib", {"suppress"}
-                )
-                == "suppress"
-                and len(item_context.args) == 0
-            ):
+            call = self._suppress_call(item)
+            if call is not None and not call.args:
                 self.add_error("B022", node)
                 return
 
@@ -4627,6 +4702,135 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B033", elt, shown)
             else:
                 seen.add(value)
+
+    def _is_in_annotation(self, node: ast.expr) -> bool:
+        """Whether `node` is in an annotation, where ``|`` makes a union."""
+        if self._b050_annotation_nodes is None:
+            roots: list[ast.expr] = []
+            for parent in ast.walk(self.contexts[0].node):
+                for annotation in (
+                    getattr(parent, "annotation", None),
+                    getattr(parent, "returns", None),
+                ):
+                    if annotation is not None:
+                        roots.append(annotation)
+                # ``type X = int | int`` (3.12+) and ``X: TypeAlias = int | int``
+                # are type expressions too, even though the union is the value.
+                value = getattr(parent, "value", None)
+                if isinstance(value, ast.expr) and (
+                    type(parent).__name__ == "TypeAlias"
+                    or (
+                        isinstance(parent, ast.AnnAssign)
+                        and (
+                            (
+                                isinstance(parent.annotation, ast.Name)
+                                and parent.annotation.id == "TypeAlias"
+                            )
+                            or (
+                                isinstance(parent.annotation, ast.Attribute)
+                                and parent.annotation.attr == "TypeAlias"
+                            )
+                        )
+                    )
+                ):
+                    roots.append(value)
+            self._b050_annotation_nodes = {
+                id(child) for root in roots for child in ast.walk(root)
+            }
+        return id(node) in self._b050_annotation_nodes
+
+    def _is_b050_union(self, node: ast.expr) -> bool:
+        if not isinstance(node, ast.Subscript):
+            return False
+        # Cheap pre-check: only ``Union[...]`` / ``typing.Union[...]`` (or an
+        # import alias of them) can match, so most subscripts skip resolving.
+        if isinstance(node.value, ast.Attribute) and node.value.attr != "Union":
+            return False
+        return any(
+            self._call_from_module(node.value, module, {"Union"})
+            for module in ("typing", "typing_extensions")
+        )
+
+    def _b050_members(self, node: ast.expr) -> list[ast.expr]:
+        """Flatten a union into its members.
+
+        ``X | Y`` chains and nested ``Union[...]`` are expanded, so a
+        duplicate is found however the union is spelled. ``Optional[X]`` is
+        deliberately not expanded into ``X | None``: overlapping with an
+        ``Optional`` is left to other linters for now.
+        """
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            self._b050_processed.add(id(node))
+            return self._b050_members(node.left) + self._b050_members(node.right)
+        if self._is_b050_union(node):
+            assert isinstance(node, ast.Subscript)
+            self._b050_processed.add(id(node))
+            elts = (
+                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            )
+            return [member for elt in elts for member in self._b050_members(elt)]
+        return [node]
+
+    def _b050_member_key(
+        self, node: ast.expr, *, in_subscript: bool = False
+    ) -> tuple[Any, ...] | None:
+        """A hashable key for a union member, or ``None`` to skip it.
+
+        Only pure, structurally comparable members are keyed: names,
+        attributes, subscripts such as ``list[int]``, and constants such as
+        ``None``. Calls are skipped, since repeating one may have side
+        effects or return something different. String annotations are
+        skipped too, except inside a subscript, where a string is metadata
+        or a ``Literal`` value rather than a quoted annotation.
+        """
+        if isinstance(node, ast.Name):
+            return ("name", node.id)
+        if isinstance(node, ast.Attribute):
+            base = self._b050_member_key(node.value, in_subscript=in_subscript)
+            return ("attribute", base, node.attr) if base is not None else None
+        if isinstance(node, ast.Subscript):
+            value = self._b050_member_key(node.value, in_subscript=in_subscript)
+            slice_key = self._b050_member_key(node.slice, in_subscript=True)
+            if value is None or slice_key is None:
+                return None
+            return ("subscript", value, slice_key)
+        if isinstance(node, (ast.Tuple, ast.List)):
+            keys = tuple(
+                self._b050_member_key(elt, in_subscript=in_subscript)
+                for elt in node.elts
+            )
+            if any(key is None for key in keys):
+                return None
+            return (type(node).__name__, keys)
+        if isinstance(node, ast.Constant):
+            if node.value is Ellipsis or (
+                isinstance(node.value, str) and not in_subscript
+            ):
+                return None
+            return ("constant", type(node.value).__name__, node.value)
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, (ast.USub, ast.UAdd))
+            and isinstance(node.operand, ast.Constant)
+            and isinstance(node.operand.value, (int, float, complex))
+            and not isinstance(node.operand.value, bool)
+        ):
+            number = node.operand.value
+            if isinstance(node.op, ast.USub):
+                number = -number
+            return ("constant", type(number).__name__, number)
+        return None
+
+    def check_for_b050(self, node: ast.expr) -> None:
+        seen: set[tuple[Any, ...]] = set()
+        for member in self._b050_members(node):
+            key = self._b050_member_key(member)
+            if key is None:
+                continue
+            if key in seen:
+                self.add_error("B050", member, ast.unparse(member))
+            else:
+                seen.add(key)
 
     def check_for_b034(self, node: ast.Call) -> None:
         name = self._call_from_module(node.func, "re", {"sub", "subn", "split"})
@@ -6525,6 +6729,12 @@ error_codes = {
             "B049 `@abstractmethod` is applied to the result of `@{0}`, which raises "
             "`AttributeError`. `@abstractmethod` must be the innermost decorator, "
             "listed after `@{0}`."
+        )
+    ),
+    "B050": Error(
+        message=(
+            "B050 Union should not contain duplicate type {}. Duplicate types "
+            "will be replaced with a single type at runtime."
         )
     ),
     # Warnings disabled by default.
