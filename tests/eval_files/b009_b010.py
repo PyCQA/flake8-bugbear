@@ -45,3 +45,8 @@ class FakeCookieStore:
 c = lambda x: getattr(x, "some_attr")  # B009: 14
 # should be replaced with
 c = lambda x: x.some_attr
+
+# `foo.__debug__ = value` is a syntax error, so setattr can't be replaced.
+setattr(foo, "__debug__", False)
+# Reading the attribute is fine.
+getattr(foo, "__debug__")  # B009: 0
