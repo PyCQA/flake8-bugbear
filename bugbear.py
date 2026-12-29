@@ -2413,6 +2413,8 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def check_for_b016(self, node: ast.Raise) -> None:
         exc = node.exc
+        if exc is None:
+            return
         # A formatted or concatenated string is still a string:
         # `raise "bad %s" % x`, `raise "bad {}".format(x)` and `raise "bad " + x`.
         is_operation = False
