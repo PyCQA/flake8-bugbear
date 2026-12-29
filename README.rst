@@ -491,7 +491,7 @@ More examples: `B034 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 .. _B035:
 
-**B035**: Found dict comprehension with a static key - either a constant value or variable not from the comprehension expression. This will result in a dict with a single key that was repeatedly overwritten.
+**B035**: Found dict comprehension with a static key - either a constant value or variable not from the comprehension expression, or an expression made of these like ``self.name`` or ``row["id"]``. This will result in a dict with a single key that was repeatedly overwritten. An attribute or item is left alone if the comprehension iterates over its object or uses the object in a call, as in ``{reader.line_num: row for row in reader}``, since it may change then.
 
 .. _B036:
 
@@ -862,6 +862,9 @@ Change Log
 
 UNRELEASED
 ~~~~~~~~~~
+
+* B035: report static attributes, items and other expressions of outer names used
+  as dict comprehension keys, such as ``self.name``
 
 26.12.28
 ~~~~~~~~
