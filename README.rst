@@ -623,6 +623,8 @@ This is a name-based check, so it can fire on unrelated objects that also define
 (such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
 ``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")``,
 ``soup.find("div", {"class": "price"})`` or, with a class, ``tree.find(exp.Table)``.
+So are calls on an imported module, as in ``import findpython`` and
+``if findpython.find("python"):``.
 
 .. _B049:
 
@@ -897,6 +899,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B048: don't report calls to the ``find()`` function of an imported module, as in
+  ``import findpython`` and ``if findpython.find("python"):``.
 * B019: also skip enums that inherit from another enum class of the same module.
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,

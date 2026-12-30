@@ -4134,7 +4134,35 @@ class BugBearVisitor(ast.NodeVisitor):
         # BeautifulSoup accepts a compiled pattern as a tag filter.
         if node.args and self._is_compiled_regex(node.args[0]):
             return
+        # A module's own `find()` doesn't return an index.
+        if self._is_imported_module(node.func.value):
+            return
         self.add_error("B048", node)
+
+    def _is_imported_module(self, node: ast.expr) -> bool:
+        """Whether ``node`` is a name that is only bound by one ``import`` here.
+
+        ``from package import name`` doesn't count, as ``name`` can be a string.
+        """
+        module = self.contexts[0].node if self.contexts else None
+        if not isinstance(node, ast.Name) or not isinstance(module, ast.Module):
+            return False
+        sources = {
+            alias.name if alias.asname else alias.name.partition(".")[0]
+            for statement in _import_statements(module)
+            if isinstance(statement, ast.Import)
+            for alias in statement.names
+            if (alias.asname or alias.name.partition(".")[0]) == node.id
+        }
+        return (
+            len(sources) == 1
+            and not self._is_rebound(node.id, sources.pop())
+            # `_is_rebound()` doesn't check lambdas and comprehensions.
+            and not any(
+                self._scope_header_shadows(context.node, node.id)
+                for context in self.contexts
+            )
+        )
 
     def _is_compiled_regex(self, node: ast.expr) -> bool:
         if not isinstance(node, ast.Call):
