@@ -336,6 +336,71 @@ def eager_or_bound_generators(rates, values):
     return batches
 
 
+# The same goes for a lambda that the function returns.
+def saved_lambdas(rates):
+    scales, by_rate = [], {}
+    for rate in rates:
+
+        def scale():
+            return lambda x: rate * x  # B023: 29, "rate"
+
+        scales.append(scale())
+
+        def negative():
+            return lambda x: -rate * x  # B023: 30, "rate"
+
+        by_rate[rate] = negative()
+
+        if rate > 1:
+
+            def nested():
+                return lambda: rate  # B023: 31, "rate"
+
+            scales.append(nested())
+
+    return scales, by_rate
+
+
+def called_or_bound_lambdas(rates):
+    scales = []
+    for rate in rates:
+
+        def called():
+            return lambda x: rate * x
+
+        scales.append(called()(2))
+        double = called()
+        print(double(2))
+
+        def bound(rate=rate):
+            return lambda x: rate * x
+
+        scales.append(bound())
+
+        def lambda_default():
+            return lambda x, rate=rate: rate * x
+
+        scales.append(lambda_default())
+
+        in_this_iteration = []
+
+        def read_now():
+            return lambda x: rate * x
+
+        in_this_iteration.append(read_now())
+        print([scale(2) for scale in in_this_iteration])
+
+    for limit in rates:
+
+        def before_break():
+            return lambda x: x < limit
+
+        scales.append(before_break())
+        break
+
+    return scales
+
+
 # These loops cannot rebind their variables after the generator is saved.
 def stop_after_saving(rates, values, done):
     batches = []
