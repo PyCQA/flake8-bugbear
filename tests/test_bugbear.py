@@ -352,6 +352,146 @@ def test_global_declarations_restore_module_shadow_state(
     ] == expected_lines
 
 
+@pytest.mark.parametrize(
+    ("code", "source", "expected_lines"),
+    [
+        (
+            "B031",
+            "from itertools import groupby\n"
+            "def f(sorted, items):\n"
+            "    for _, group in groupby(items):\n"
+            "        group = sorted(group)\n"
+            "        list(group)\n"
+            "        list(group)\n"
+            "    from builtins import sorted\n",
+            [5, 6],
+        ),
+        (
+            "B031",
+            "from itertools import groupby\n"
+            "def f(sorted, items):\n"
+            "    from builtins import sorted\n"
+            "    for _, group in groupby(items):\n"
+            "        group = sorted(group)\n"
+            "        list(group)\n"
+            "        list(group)\n",
+            [],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    len([])\n"
+            "    def len(self):\n"
+            "        return 0\n",
+            [2],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    def len(self):\n"
+            "        return 0\n"
+            "    len([])\n",
+            [],
+        ),
+        (
+            "B018",
+            "import mylib\n"
+            "def f(xs):\n"
+            "    for x in xs:\n"
+            "        len(x)\n"
+            "        from mylib import len\n",
+            [],
+        ),
+        (
+            "B018",
+            "import mylib\n"
+            "def g(xs):\n"
+            "    while True:\n"
+            "        sorted(xs)\n"
+            "        sorted = mylib.sort_in_place\n",
+            [],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    if len := make():\n"
+            "        len([])\n"
+            "    while sorted := make():\n"
+            "        sorted([])\n",
+            [],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    try:\n"
+            "        from mylib import len\n"
+            "        setup()\n"
+            "    except ValueError:\n"
+            "        len([])\n"
+            "    else:\n"
+            "        if flag:\n"
+            "            len([])\n"
+            "    finally:\n"
+            "        if flag:\n"
+            "            len([])\n",
+            [],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    try:\n"
+            "        setup()\n"
+            "    except ValueError:\n"
+            "        len = make()\n"
+            "    else:\n"
+            "        if flag:\n"
+            "            len([])\n",
+            [8],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    match value:\n"
+            "        case 1 if len := make():\n"
+            "            len([])\n"
+            "        case 2:\n"
+            "            sorted = make()\n"
+            "        case _:\n"
+            "            sorted([])\n",
+            [8],
+        ),
+        (
+            "B018",
+            "def f(flag):\n"
+            "    if flag:\n"
+            "        from mylib import len\n"
+            "    else:\n"
+            "        len([])\n",
+            [],
+        ),
+        (
+            "B031",
+            "from itertools import groupby\n"
+            "def f(items):\n"
+            "    for _, group in groupby(items):\n"
+            "        from mylib import sorted\n"
+            "        group = sorted(group)\n"
+            "        list(group)\n"
+            "        list(group)\n",
+            [6, 7],
+        ),
+    ],
+)
+def test_local_shadow_state_uses_binding_at_call(
+    code: str, source: str, expected_lines: list[int]
+) -> None:
+    visitor = BugBearVisitor(filename="example.py", lines=source.splitlines())
+    visitor.visit(ast.parse(source))
+    assert [
+        e.lineno for e in visitor.errors if e.message.startswith(code)
+    ] == expected_lines
+
+
 @pytest.mark.parametrize("star", ["", "*"])
 def test_b025_message(star):
     source = (

@@ -891,6 +891,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B018, B031 and other checks that look up builtins: use the binding in effect at
+  the call instead of the last one in the function or class. For example, ``len([])``
+  in a class body is reported even if the class defines ``len()`` after it.
+
 26.12.30
 ~~~~~~~~
 

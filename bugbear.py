@@ -1445,26 +1445,72 @@ def _node_binds_local(node: ast.AST, local: str) -> bool:
     return isinstance(node, ast.MatchMapping) and node.rest == local
 
 
-def _body_shadow_state(
-    body: list[ast.stmt],
+def _active_branch(
+    stmt: ast.stmt, active_nodes: set[int]
+) -> tuple[Sequence[ast.stmt] | None, list[ast.AST]]:
+    """The block of ``stmt`` that a call is in, and what may have run before it.
+
+    The block is ``None`` if the call isn't in one, as in the test of an ``if``.
+    """
+    before: list[ast.AST] = []
+    for name, value in ast.iter_fields(stmt):
+        children = value if isinstance(value, list) else [value]
+        for child in children:
+            if isinstance(child, ast.match_case):
+                before.extend(filter(None, (child.pattern, child.guard)))
+            if id(child) not in active_nodes:
+                continue
+            if isinstance(child, ast.match_case):
+                return child.body, before
+            if isinstance(child, ast.ExceptHandler):
+                if child.name is not None:
+                    before.append(ast.Name(id=child.name, ctx=ast.Store()))
+                return child.body, before
+            if name == "orelse":
+                before = [n for n in before if not isinstance(n, ast.ExceptHandler)]
+            return children if isinstance(child, ast.stmt) else None, before
+        # The body of an `if` doesn't run before its `else`.
+        if not (isinstance(stmt, ast.If) and name == "body"):
+            before.extend(node for node in children if isinstance(node, ast.AST))
+    return None, before
+
+
+def _walk_body_shadow_state(
+    body: Sequence[ast.AST],
     source: str,
     name: str,
     local: str,
     source_modules: set[str],
-    initial: bool,
-    module_shadowed: bool = False,
+    shadowed: bool,
+    active_nodes: set[int] | None = None,
 ) -> bool:
-    scoped_nodes = [list(_scope_binding_nodes(stmt)) for stmt in body]
-    shadowed = (
-        module_shadowed
-        if any(
-            isinstance(node, ast.Global) and local in node.names
-            for nodes in scoped_nodes
-            for node in nodes
-        )
-        else initial
-    )
-    for nodes in scoped_nodes:
+    """Binding state after ``body``, or at the call that ``active_nodes`` lead to."""
+    for stmt in body:
+        if (
+            active_nodes is not None
+            and isinstance(stmt, ast.stmt)
+            and id(stmt) in active_nodes
+        ):
+            branch, before = _active_branch(stmt, active_nodes)
+            if branch is None:
+                # The call may be anywhere in the statement.
+                branch, before = [stmt], []
+                active_nodes = None
+            shadowed = _walk_body_shadow_state(
+                before, source, name, local, source_modules, shadowed
+            )
+            # A rebinding after the call applies from the second iteration on.
+            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)) and any(
+                _node_binds_local(node, local)
+                and not _binds_from_source(node, source, name, source_modules, local)
+                for child in stmt.body
+                for node in _scope_binding_nodes(child)
+            ):
+                shadowed = True
+            return _walk_body_shadow_state(
+                branch, source, name, local, source_modules, shadowed, active_nodes
+            )
+        nodes = list(_scope_binding_nodes(stmt))
         if any(
             _binds_from_source(node, source, name, source_modules, local)
             for node in nodes
@@ -1473,6 +1519,38 @@ def _body_shadow_state(
         elif any(_node_binds_local(node, local) for node in nodes):
             shadowed = True
     return shadowed
+
+
+def _body_shadow_state(
+    scope: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    source: str,
+    name: str,
+    local: str,
+    source_modules: set[str],
+    initial: bool,
+    module_shadowed: bool = False,
+    active_nodes: set[int] | None = None,
+) -> bool:
+    nodes = [node for stmt in scope.body for node in _scope_binding_nodes(stmt)]
+    shadowed = initial
+    if any(isinstance(node, ast.Global) and local in node.names for node in nodes):
+        shadowed = module_shadowed
+    if not any(_node_binds_local(node, local) for node in nodes):
+        return shadowed
+    if (
+        active_nodes is not None
+        and not isinstance(scope, ast.ClassDef)
+        and local not in _function_arg_names(scope.args)
+        and not any(
+            isinstance(node, (ast.Global, ast.Nonlocal)) and local in node.names
+            for node in nodes
+        )
+    ):
+        # A local variable never refers to an outer name, even before it is bound.
+        shadowed = True
+    return _walk_body_shadow_state(
+        scope.body, source, name, local, source_modules, shadowed, active_nodes
+    )
 
 
 def _contains_mutable_literal(node: ast.expr) -> bool:
@@ -1563,11 +1641,13 @@ class BugBearVisitor(ast.NodeVisitor):
     _bare_names: dict[tuple[str, str, bool, bool, str], bool] = field(
         factory=dict, init=False
     )
-    # A whole-body scan depends on the scope and the incoming binding state,
-    # not on the particular call that prompted the lookup.
-    _body_shadows: dict[tuple[ast.AST, str, str, str, bool, bool], bool] = field(
-        factory=dict, init=False
-    )
+    # A scan depends on the scope, the incoming binding state and, if the scope
+    # binds the name, the statement that the call is in.
+    _body_shadows: dict[
+        tuple[ast.AST, ast.stmt | None, str, str, str, bool, bool], bool
+    ] = field(factory=dict, init=False)
+    # The nodes in a scope's own statements that may bind a name.
+    _scope_binders: dict[ast.AST, list[ast.AST]] = field(factory=dict, init=False)
     # Names a module (itertools) is imported as in this module.
     _module_names: dict[str, set[str]] = field(factory=dict, init=False)
     # Whether a scope binds a name itself, apart from importing the module
@@ -3811,8 +3891,58 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return node.id in self._module_names[source]
 
+    def _active_scope_nodes(
+        self,
+        scope: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+        local: str,
+        at: ast.AST | None,
+    ) -> tuple[set[int] | None, ast.stmt | None]:
+        """ids of the nodes from ``scope`` down to the call, and its statement.
+
+        Both are ``None`` if nothing in ``scope`` binds ``local``, so that all calls
+        share one scan.
+        """
+        if scope not in self._scope_binders:
+            self._scope_binders[scope] = [
+                node
+                for stmt in scope.body
+                for node in _scope_binding_nodes(stmt)
+                if not isinstance(node, ast.expr)
+                or (isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load))
+            ]
+        if not any(
+            _node_binds_local(node, local) for node in self._scope_binders[scope]
+        ):
+            return None, None
+        start = next(
+            (i for i, node in enumerate(self.node_stack) if node is scope), None
+        )
+        if start is None:
+            return None, None
+        path = [*self.node_stack[start + 1 :], *([] if at is None else [at])]
+        if not path or not any(stmt is path[0] for stmt in scope.body):
+            return None, None
+        statements = [node for node in path if isinstance(node, ast.stmt)]
+        return {id(node) for node in path}, statements[-1]
+
+    def _scope_header_shadows(self, scope: ast.AST, local: str) -> bool:
+        if isinstance(
+            scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+        ):
+            return any(
+                local in names_from_assignments(gen.target) for gen in scope.generators
+            )
+        if isinstance(scope, FUNCTION_NODES):
+            return local in _function_arg_names(scope.args)
+        return False
+
     def _is_locally_shadowed(
-        self, source: str, name: str, local: str, shadowed: bool = False
+        self,
+        source: str,
+        name: str,
+        local: str,
+        shadowed: bool = False,
+        at: ast.AST | None = None,
     ) -> bool:
         """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``.
 
@@ -3832,32 +3962,37 @@ class BugBearVisitor(ast.NodeVisitor):
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
-            if isinstance(
-                scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-            ):
-                if any(
-                    local in names_from_assignments(gen.target)
-                    for gen in scope.generators
-                ):
-                    shadowed = True
-            elif isinstance(scope, FUNCTION_NODES):
-                if local in _function_arg_names(scope.args):
-                    shadowed = True
-            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
+            if self._scope_header_shadows(scope, local):
+                shadowed = True
+            if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and not (
                 idx == last_idx and isinstance(scope, ast.ClassDef)
             ):
-                key = (scope, source, name, local, shadowed, module_shadowed)
-                if key not in self._body_shadows:
-                    self._body_shadows[key] = _body_shadow_state(
-                        scope.body,
-                        source,
-                        name,
-                        local,
-                        source_modules,
-                        shadowed,
-                        module_shadowed=module_shadowed,
-                    )
-                shadowed = self._body_shadows[key]
+                continue
+            active_nodes: set[int] | None = None
+            stop_stmt: ast.stmt | None = None
+            if idx == last_idx:
+                active_nodes, stop_stmt = self._active_scope_nodes(scope, local, at)
+            key = (
+                scope,
+                stop_stmt,
+                source,
+                name,
+                local,
+                shadowed,
+                module_shadowed,
+            )
+            if key not in self._body_shadows:
+                self._body_shadows[key] = _body_shadow_state(
+                    scope,
+                    source,
+                    name,
+                    local,
+                    source_modules,
+                    shadowed,
+                    module_shadowed=module_shadowed,
+                    active_nodes=active_nodes,
+                )
+            shadowed = self._body_shadows[key]
         return shadowed
 
     def _call_from_module(
@@ -4513,6 +4648,7 @@ class BugBearVisitor(ast.NodeVisitor):
                             shadowed=not self._bare_name_is_from(
                                 "builtins", node.value.func.id, module_level=True
                             ),
+                            at=node,
                         )
                     )
                 )
