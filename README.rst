@@ -899,6 +899,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B050: detect repeated generic types with a union in a type argument,
+  as in ``list[int | None] | list[int | None]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in
   ``import findpython`` and ``if findpython.find("python"):``.
 * B019: also skip enums that inherit from another enum class of the same module.
