@@ -159,6 +159,14 @@ class Foobar(unittest.TestCase):
         self.assertRaises(Exception)
         return pytest.raises(Exception, Foo)
 
+    def with_form_with_parameter(self, Exception=ValueError):
+        with self.assertRaises(Exception):
+            Foo()
+        with raises(expected_exception=(Exception, KeyError)):
+            Foo()
+        with pytest.raises((Exception, BaseException)):  # B017: 8
+            Foo()
+
     def call_form_with_parameters(self, pytest, Exception=ValueError):
         # this `Exception` and this `pytest` are whatever the caller passes
         self.assertRaises(Exception, Foo)
