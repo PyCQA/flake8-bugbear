@@ -767,6 +767,54 @@ for _i, elem in other.enumerate(some_list):
     some_list.remove(elem)
 
 
+# `filter(function, x)` and `map(function, x)` also read `x` while the loop runs.
+for elem in filter(is_old, some_list):
+    some_list.remove(elem)  # B909: 4
+for elem in filter(None, some_list):
+    some_list.append(elem)  # B909: 4
+for elem in map(str.lower, some_list):
+    some_list.append(elem)  # B909: 4
+for key, _value in filter(is_old, mydict.items()):
+    del mydict[key]  # B909: 4
+for _i, elem in enumerate(filter(is_old, iter(some_list))):
+    some_list.remove(elem)  # B909: 4
+for i, _elem in filter(is_old, enumerate(some_list)):
+    del some_list[i]  # B909: 4
+for key in filter(is_old, reversed(mydict)):
+    mydict.pop(key)  # B909: 4
+
+# `filter()` yields the keys themselves
+for key in filter(is_old, mydict):
+    mydict[key] = None
+    mydict[key + 1] = None  # B909: 4
+# `map()` can yield indexes, and replacing an item keeps the size
+for i in map(int, some_list):
+    some_list[i] = 0
+# a copy, a safe order, or the loop ends after the mutation
+for elem in filter(is_old, list(some_list)):
+    some_list.remove(elem)
+for elem in list(filter(is_old, some_list)):
+    some_list.remove(elem)
+for elem in filter(is_old, reversed(some_list)):
+    some_list.remove(elem)
+for elem in map(str.lower, some_list):
+    some_list.append(elem)
+    break
+# not the builtin
+for elem in some_list.filter(is_old, some_list):
+    some_list.remove(elem)
+# more than one iterable isn't checked
+for elem in map(max, some_list, others):
+    some_list.append(elem)
+
+
+def shadowed_filter(items, filter, map):
+    for item in filter(is_old, items):
+        items.remove(item)
+    for item in map(is_old, items):
+        items.remove(item)
+
+
 def exit_in_inner_loop(items):
     for elem in items:
         items.append(elem)  # B909: 8
