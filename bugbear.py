@@ -2277,6 +2277,7 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ):
             self._b008_shadow_imports((node.target.id,))
+        self.check_for_b040_usage(node.value)
         self.generic_visit(node)
 
     def visit_Import(self, node: ast.Import) -> None:

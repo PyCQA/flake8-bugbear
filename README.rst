@@ -904,6 +904,8 @@ UNRELEASED
 * B048: don't report calls to the ``find()`` function of an imported module, as in
   ``import findpython`` and ``if findpython.find("python"):``.
 * B019: also skip enums that inherit from another enum class of the same module.
+* B040: count an assignment expression such as ``(error := e)`` as using the
+  exception, like ``error = e``.
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
