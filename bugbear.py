@@ -3284,9 +3284,10 @@ class BugBearVisitor(ast.NodeVisitor):
         B023 warns about if a reference to it survives the iteration it was
         created in. So a function is reported here -- and thus exempted -- only when
         every reference to its name, anywhere in the enclosing scope, is a direct
-        call that runs in the same iteration as the definition. Being appended to a
-        list, returned, passed as an argument, or called from another function
-        all let the function escape, and keep the warning.
+        call that runs in the same iteration as the definition, or is in a `return`,
+        which ends the loop. Being appended to a list, passed as an argument, or
+        called from another function all let the function escape, and keep the
+        warning.
         """
         body = getattr(loop_node, "body", None)
         if not isinstance(body, list):
@@ -3355,7 +3356,7 @@ class BugBearVisitor(ast.NodeVisitor):
             # values -- exactly the bug, so it stays reported
             if references and all(
                 any(
-                    self._is_call_within_the_iteration(
+                    self._is_used_within_the_iteration(
                         reference,
                         definition,
                         loop_node,
@@ -3426,7 +3427,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and child in node.body
         )
 
-    def _is_call_within_the_iteration(
+    def _is_used_within_the_iteration(
         self,
         reference: ast.Name,
         definition: ast.FunctionDef | ast.Lambda,
@@ -3435,12 +3436,10 @@ class BugBearVisitor(ast.NodeVisitor):
         called_names: set[int],
         in_block: set[int],
     ) -> bool:
-        """Is this reference a call that runs in the iteration that defined it?"""
+        """Is this a call that runs in the iteration that defined it, or its end?"""
         if id(reference) not in in_block:
             return False
         if not isinstance(reference.ctx, ast.Load):
-            return False
-        if id(reference) not in called_names:
             return False
         # a call placed above the `def` invokes the binding the previous
         # iteration left behind, which is the very bug B023 is about
@@ -3451,12 +3450,15 @@ class BugBearVisitor(ast.NodeVisitor):
             return False
         # a call reached through another deferred body happens whenever that
         # body is run, which may be long after the loop has finished
+        is_used = id(reference) in called_names
         node: ast.AST | None = parents.get(id(reference))
         while node is not None and node is not loop_node:
             if isinstance(node, (*FUNCTION_NODES, ast.GeneratorExp)):
                 return False
+            # nothing rebinds the loop's variables after a `return`
+            is_used = is_used or isinstance(node, ast.Return)
             node = parents.get(id(node))
-        return True
+        return is_used
 
     def check_for_b024_and_b027(self, node: ast.ClassDef) -> None:  # noqa: C901
         """Check for inheritance from abstract classes in abc and lack of

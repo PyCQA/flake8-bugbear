@@ -1138,3 +1138,125 @@ def escaping_lambdas(rates, values):
 
     print(after_the_loop())
     return saved
+
+
+# OK because the function is only returned, and that ends the loop, so the loop
+# variable can't be redefined
+def returned_function(names):
+    for name in names:
+        if not exists(name):
+            continue
+
+        def callback():
+            return name
+
+        return callback
+
+
+def returned_with_other_values(names):
+    for name in names:
+        mtime = getmtime(name)
+
+        def is_current():
+            return getmtime(name) == mtime
+
+        if is_current():
+            return name, is_current
+
+
+def returned_from_an_if(names):
+    for name in names:
+        if exists(name):
+
+            def callback():
+                return name
+
+            return decorate(callback)
+
+
+def returned_from_an_inner_loop(names, suffixes):
+    for name in names:
+        for suffix in suffixes:
+
+            def callback():
+                return name + suffix
+
+            if exists(name + suffix):
+                return callback
+
+
+# still errors: the function is also kept, or a later iteration returns it
+def returned_and_kept(names):
+    for name in names:
+
+        def callback():
+            return name  # B023: 19, "name"
+
+        callbacks.append(callback)
+        if exists(name):
+            return callback
+
+
+def returned_by_a_later_iteration(names):
+    for name in names:
+        if exists(name):
+
+            def callback():
+                return name  # B023: 23, "name"
+
+        else:
+            return callback
+
+
+def returned_above_the_def(names):
+    callback = None
+    for name in names:
+        if callback:
+            return callback
+
+        def callback():
+            return name  # B023: 19, "name"
+
+
+def returned_after_the_loop(names):
+    for name in names:
+
+        def callback():
+            return name  # B023: 19, "name"
+
+    return callback
+
+
+def yielded(names):
+    for name in names:
+
+        def callback():
+            return name  # B023: 19, "name"
+
+        yield callback
+
+
+def called_by_a_returned_function(names):
+    for name in names:
+
+        def callback():
+            return name  # B023: 19, "name"
+
+        return lambda: callback()
+
+
+# OK, like the function
+def returned_lambda_with_a_name(names):
+    for name in names:
+        callback = lambda: name
+        if exists(name):
+            return callback
+
+
+# still errors: the lambda is also kept
+def returned_and_kept_lambda(names):
+    for name in names:
+        callback = lambda: name  # B023: 27, "name"
+        callbacks.append(callback)
+        if exists(name):
+            return callback

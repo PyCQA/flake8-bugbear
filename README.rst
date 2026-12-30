@@ -916,6 +916,8 @@ UNRELEASED
   still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
+* B023: don't report a function that is only returned, since that ends the loop, as in
+  ``def callback(): ...`` followed by ``return callback``.
 
 26.12.30
 ~~~~~~~~
