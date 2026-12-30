@@ -894,9 +894,11 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B019: also skip enums that inherit from another enum class of the same module.
 * B018, B031 and other checks that look up builtins: use the binding in effect at
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
+* B016: report raising a template string literal, as in ``raise t"bad value: {value}"``.
 * B905: don't report ``zip()`` with fewer than two iterables, as in ``zip(items)``,
   where ``strict=`` has no lengths to compare. A call with an unpacked argument is
   still reported, as in ``zip(*rows)``.
