@@ -238,6 +238,9 @@ instead of ``except (SomeError,):``.
 
 **B014**: Redundant exception types in ``except (Exception, TypeError):``.
 Write ``except Exception:``, which catches exactly the same exceptions.
+Standard library exceptions that are an alias or a subclass of a builtin one
+are checked too, as in ``except (ValueError, json.JSONDecodeError):`` or
+``except (OSError, socket.timeout):``.
 
 .. code-block:: python
 
@@ -620,6 +623,8 @@ This is a name-based check, so it can fire on unrelated objects that also define
 (such as BeautifulSoup); add a ``# noqa: B048`` there if needed. Calls with arguments that
 ``str.find()`` doesn't take are left alone, like ``soup.find("div", class_="price")``,
 ``soup.find("div", {"class": "price"})`` or, with a class, ``tree.find(exp.Table)``.
+So are calls on an imported module, as in ``import findpython`` and
+``if findpython.find("python"):``.
 
 .. _B049:
 
@@ -704,6 +709,9 @@ for details.
 to raise a ``ValueError`` if the arguments are exhausted at differing lengths.
 
 Exclusions are `itertools.count <https://docs.python.org/3/library/itertools.html#itertools.count>`_, `itertools.cycle <https://docs.python.org/3/library/itertools.html#itertools.cycle>`_ and `itertools.repeat <https://docs.python.org/3/library/itertools.html#itertools.repeat>`_ (with times=None) since they are infinite iterators.
+
+A call with fewer than two iterables, like ``zip(items)``, is not reported since there are no lengths to compare.
+An unpacked argument can stand for any number of iterables so ``zip(*rows)`` is still reported.
 
 The ``strict=`` argument was added in Python 3.10, so don't enable this flag for code that should work on <3.10.
 For more information: https://peps.python.org/pep-0618/
@@ -891,11 +899,19 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B048: don't report calls to the ``find()`` function of an imported module, as in
+  ``import findpython`` and ``if findpython.find("python"):``.
 * B019: also skip enums that inherit from another enum class of the same module.
+* B014: report more standard library exceptions that are an alias or a
+  subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
+  ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
 * B018, B031 and other checks that look up builtins: use the binding in effect at
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
 * B016: report raising a template string literal, as in ``raise t"bad value: {value}"``.
+* B905: don't report ``zip()`` with fewer than two iterables, as in ``zip(items)``,
+  where ``strict=`` has no lengths to compare. A call with an unpacked argument is
+  still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
 
