@@ -2966,11 +2966,11 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     late_names.clear()
             elif is_safe and isinstance(node, ast.FunctionDef):
-                # The call runs now, but a generator it returns can be saved
-                # for later. Only look at returns in the function's own scope.
+                # The call runs now, but a generator or lambda it returns can be
+                # saved for later. Only look at returns in the function's own scope.
                 for stmt in scope_nodes:
                     if isinstance(stmt, ast.Return) and isinstance(
-                        stmt.value, ast.GeneratorExp
+                        stmt.value, (ast.GeneratorExp, ast.Lambda)
                     ):
                         late_names.update(self._names_looked_up_later(stmt.value))
                 if late_names and not self._saves_call_result(loop_node, node.name):
@@ -3064,6 +3064,10 @@ class BugBearVisitor(ast.NodeVisitor):
         elif isinstance(node, ast.IfExp):
             yield from self._names_looked_up_later(node.body)
             yield from self._names_looked_up_later(node.orelse)
+        elif isinstance(node, ast.Lambda):
+            for child in ast.walk(node.body):
+                if isinstance(child, ast.Name):
+                    yield child
         elif isinstance(node, ast.GeneratorExp):
             first = node.generators[0].iter
             yield from self._names_looked_up_later(first)
@@ -3080,12 +3084,7 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ):
             for argument in (*node.args, *(kw.value for kw in node.keywords)):
-                if isinstance(argument, ast.Lambda):
-                    for child in ast.walk(argument.body):
-                        if isinstance(child, ast.Name):
-                            yield child
-                else:
-                    yield from self._names_looked_up_later(argument)
+                yield from self._names_looked_up_later(argument)
 
     def _functions_called_by_inner_loops(
         self, loop_node: ast.AST
