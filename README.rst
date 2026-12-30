@@ -899,6 +899,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't report a function defined in a loop that is only passed to a call that
+  is done with it on return, such as ``sorted(rows, key=by_order)``,
+  ``re.sub(pattern, replace, text)`` or ``list(map(convert, rows))``, as for a lambda.
 * B050: detect repeated generic types with a union in a type argument,
   as in ``list[int | None] | list[int | None]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in

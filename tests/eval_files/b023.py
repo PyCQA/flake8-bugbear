@@ -1138,3 +1138,93 @@ def escaping_lambdas(rates, values):
 
     print(after_the_loop())
     return saved
+
+
+def functions_passed_to_a_call_that_is_done_with_them(rows, saved):
+    for order in rows:
+
+        def position(item):
+            return order.index(item)
+
+        print(sorted(order, key=position), min(order, key=position))
+        order.sort(key=position)
+        heapq.nsmallest(2, order, key=position)
+        position(order[0])
+
+        by_order = lambda item: order.index(item)
+        print(max(order, key=by_order))
+
+        def replace(match):
+            return order[match[0]]
+
+        re.sub("a", replace, "abc")
+        re.subn("a", repl=replace, string="abc")
+
+        def convert(item):
+            return str(order.index(item))
+
+        print(list(map(convert, order)), ", ".join(map(convert, order)))
+        if any(filter(convert, order)):
+            print(functools.reduce(convert, order))
+
+        def fail(*args):
+            return order[args]
+
+        pytest.raises(KeyError, fail, 1)
+        self.assertRaises(KeyError, fail)
+        self.assertRaisesRegex(KeyError, "1", fail)
+
+
+def functions_passed_to_a_call_that_can_keep_them(rows, saved):
+    for order in rows:
+
+        def lazy(item):
+            return order.index(item)  # B023: 19, "order"
+
+        saved.append(map(lazy, order))
+
+        def group(item):
+            return order.index(item)  # B023: 19, "order"
+
+        saved.append(itertools.groupby(order, key=group))
+
+        def kept(item):
+            return order.index(item)  # B023: 19, "order"
+
+        print(sorted(order, key=kept))
+        saved.append(kept)
+
+        def as_item(item):
+            return order.index(item)  # B023: 19, "order"
+
+        saved.append(sorted([as_item], key=repr))
+        saved.append(re.sub(as_item, "", "abc"))
+        saved.append(list(map(repr, as_item)))
+
+        def other_key(item):
+            return order.index(item)  # B023: 19, "order"
+
+        saved.append(Column(key=other_key))
+
+        def passed_later(item):
+            return order.index(item)  # B023: 19, "order"
+
+        saved.append(lambda: sorted(rows, key=passed_later))
+
+        def returns_a_lambda(item):
+            return lambda: order  # B023: 27, "order"
+
+        saved.append(list(map(returns_a_lambda, order)))
+
+        def returns_a_map(item):
+            return map(lambda x: x in order, item)  # B023: 38, "order"
+
+        saved.append(list(map(returns_a_map, order)))
+
+    def shadowed(sorted):
+        for order in rows:
+
+            def position(item):
+                return order.index(item)  # B023: 23, "order"
+
+            print(sorted(order, key=position))

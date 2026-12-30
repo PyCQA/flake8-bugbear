@@ -55,6 +55,9 @@ B023_ITERATOR_CONSUMERS = {
     "sum",
     "tuple",
 }
+# Calls that are done with the function passed as `key=` once they return
+B023_KEY_BUILTINS = {"max", "min", "sorted"}
+B023_KEY_HEAPQ_FUNCTIONS = {"nlargest", "nsmallest"}
 B023_ITERTOOLS_FUNCTIONS = {
     "accumulate",
     "dropwhile",
@@ -3284,9 +3287,10 @@ class BugBearVisitor(ast.NodeVisitor):
         B023 warns about if a reference to it survives the iteration it was
         created in. So a function is reported here -- and thus exempted -- only when
         every reference to its name, anywhere in the enclosing scope, is a direct
-        call that runs in the same iteration as the definition. Being appended to a
-        list, returned, passed as an argument, or called from another function
-        all let the function escape, and keep the warning.
+        call that runs in the same iteration as the definition, or passes it to a
+        call that is known to be done with it on return, like ``sorted(key=...)``.
+        Being appended to a list, returned, passed to any other call, or called from
+        another function all let the function escape, and keep the warning.
         """
         body = getattr(loop_node, "body", None)
         if not isinstance(body, list):
@@ -3426,6 +3430,79 @@ class BugBearVisitor(ast.NodeVisitor):
             and child in node.body
         )
 
+    def _is_passed_to_a_caller(
+        self,
+        reference: ast.Name,
+        definition: ast.FunctionDef | ast.Lambda,
+        parents: dict[int, ast.AST],
+    ) -> bool:
+        """Is this function passed to a call that is done with it on return?
+
+        `map()`, `filter()` and `reduce()` also hand on what the function returns,
+        so it can't be one that makes another function or a lazy iterator.
+        """
+        call = parents[id(reference)]
+        if isinstance(call, ast.keyword):
+            keyword, call = call.arg, parents[id(call)]
+            if not isinstance(call, ast.Call):  # a class keyword
+                return False
+            if keyword == "repl":
+                return bool(self._call_from_module(call.func, "re", {"sub", "subn"}))
+            return keyword == "key" and bool(
+                self._call_from_module(
+                    call.func, "builtins", B023_KEY_BUILTINS, unbound=True
+                )
+                or self._call_from_module(call.func, "heapq", B023_KEY_HEAPQ_FUNCTIONS)
+                or (isinstance(call.func, ast.Attribute) and call.func.attr == "sort")
+            )
+        if not isinstance(call, ast.Call):
+            return False
+        position = call.args.index(reference)
+        if self._call_from_module(call.func, "re", {"sub", "subn"}) or (
+            self._call_from_module(call.func, "pytest", {"raises"})
+        ):
+            return position == 1
+        if (
+            isinstance(call.func, ast.Attribute)
+            and call.func.attr in B023_UNITTEST_METHODS
+        ):
+            return position == B023_UNITTEST_METHODS[call.func.attr]
+        if position != 0 or any(
+            isinstance(node, (*FUNCTION_NODES, ast.GeneratorExp))
+            or (isinstance(node, ast.Call) and any(self._names_looked_up_later(node)))
+            for statement in ast.iter_child_nodes(definition)
+            for node in ast.walk(statement)
+        ):
+            return False
+        if self._call_from_module(call.func, "functools", {"reduce"}):
+            return True
+        # list(map(function, values)) and ", ".join(map(function, values))
+        consumer = parents[id(call)]
+        return (
+            bool(
+                self._call_from_module(
+                    call.func, "builtins", {"filter", "map"}, unbound=True
+                )
+            )
+            and isinstance(consumer, ast.Call)
+            and consumer.args[:1] == [call]
+            and (
+                bool(
+                    self._call_from_module(
+                        consumer.func,
+                        "builtins",
+                        B023_ITERATOR_CONSUMERS - {"next"},
+                        unbound=True,
+                    )
+                )
+                or (
+                    isinstance(consumer.func, ast.Attribute)
+                    and consumer.func.attr == "join"
+                    and isinstance(consumer.func.value, ast.Constant)
+                )
+            )
+        )
+
     def _is_call_within_the_iteration(
         self,
         reference: ast.Name,
@@ -3440,7 +3517,9 @@ class BugBearVisitor(ast.NodeVisitor):
             return False
         if not isinstance(reference.ctx, ast.Load):
             return False
-        if id(reference) not in called_names:
+        if id(reference) not in called_names and not self._is_passed_to_a_caller(
+            reference, definition, parents
+        ):
             return False
         # a call placed above the `def` invokes the binding the previous
         # iteration left behind, which is the very bug B023 is about
