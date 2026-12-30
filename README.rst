@@ -894,12 +894,14 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
-* B018, B031 and other checks that look up builtins: use the binding in effect at
-  the call instead of the last one in the function or class. For example, ``len([])``
-  in a class body is reported even if the class defines ``len()`` after it.
+* B019: also skip enums that inherit from another enum class of the same module.
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
+* B018, B031 and other checks that look up builtins: use the binding in effect at
+  the call instead of the last one in the function or class. For example, ``len([])``
+  in a class body is reported even if the class defines ``len()`` after it.
+* B016: report raising a template string literal, as in ``raise t"bad value: {value}"``.
 
 26.12.30
 ~~~~~~~~
