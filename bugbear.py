@@ -3274,10 +3274,16 @@ class BugBearVisitor(ast.NodeVisitor):
                     candidates.setdefault(statement.name, []).append((statement, block))
                     continue
                 name, function = _assigned_lambda(statement)
+                # the result can also be lazy inside another value, as in
+                # `lambda: {"scaled": map(...)}`
                 if (
                     function
                     and not _has_generator(function)
-                    and not any(self._names_looked_up_later(function.body))
+                    and not any(
+                        any(self._names_looked_up_later(child))
+                        for child in (function.body, *ast.walk(function.body))
+                        if child is function.body or isinstance(child, ast.Call)
+                    )
                 ):
                     candidates.setdefault(name, []).append((function, block))
         if not candidates:

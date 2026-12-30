@@ -1116,6 +1116,12 @@ def escaping_lambdas(rates, values):
         saved.append(generator())
         lazy_map = lambda: map(lambda x: x * rate, values)  # B023: 45, "rate"
         saved.append(lazy_map())
+        in_dict = lambda: {"x": map(lambda x: x * rate, values)}  # B023: 50, "rate"
+        saved.append(in_dict())
+        in_call = lambda: dict(x=map(lambda x: x * rate, values))  # B023: 51, "rate"
+        saved.append(in_call())
+        in_or = lambda: values and map(lambda x: x * rate, values)  # B023: 53, "rate"
+        saved.append(in_or())
         returned = lambda: lambda x: x * rate  # B023: 41, "rate"
         saved.append(returned())
 

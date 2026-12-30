@@ -894,6 +894,8 @@ UNRELEASED
 * B018, B031 and other checks that look up builtins: use the binding in effect at
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
+* B023: don't report a lambda that is assigned to a name and only called in the same
+  iteration.
 
 26.12.30
 ~~~~~~~~
@@ -909,8 +911,6 @@ UNRELEASED
 * B023: don't report a function defined in an ``if``, ``try``, ``match`` or
   nested loop inside the loop if it is only called there, or one whose other
   calls are recursive.
-* B023: don't report a lambda that is assigned to a name and only called in the same
-  iteration.
 * B040: count uses of an exception, and notes added to it, in the handlers of a
   ``try`` nested in its ``except`` block, such as ``raise other from exc``.
 * B031: don't report a group whose name is rebound to a part of a new container, as in
