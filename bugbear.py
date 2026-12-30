@@ -2685,6 +2685,8 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ):
             exc = exc.func.value if _is_string(exc.func.value) else None
+        elif sys.version_info >= (3, 14) and isinstance(exc, ast.TemplateStr):
+            self.add_error("B016", node)
         elif is_operation and not _is_string(exc):
             return
         if isinstance(
