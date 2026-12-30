@@ -2806,10 +2806,7 @@ class BugBearVisitor(ast.NodeVisitor):
             return
 
         # The class of an enum keeps its members alive, with or without a cache.
-        if any(
-            self._call_from_module(base, "enum", B019_ENUM_BASES, unbound=True)
-            for base in self.contexts[-1].node.bases
-        ):
+        if self._is_enum_class(self.contexts[-1].node):
             return
 
         for decorator in node.decorator_list:
@@ -2830,6 +2827,32 @@ class BugBearVisitor(ast.NodeVisitor):
             ):
                 self.add_error("B019", decorator)
                 return
+
+    def _is_enum_class(
+        self, node: ast.ClassDef, seen: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether ``node`` inherits from a class of the ``enum`` module.
+
+        A base defined in this module is resolved through its own bases.
+        """
+        # The body of an enclosing class can hide a class of the module from
+        # the checked class, but not from the bases it is resolved through.
+        hidden: set[str] = set()
+        outer = self.contexts[-2].node
+        if not seen and isinstance(outer, ast.ClassDef):
+            hidden.update(*map(_module_bound_names, outer.body))
+        for base in node.bases:
+            if self._call_from_module(base, "enum", B019_ENUM_BASES, unbound=True):
+                return True
+            if isinstance(base, ast.Name) and base.id not in seen | hidden:
+                local = self._module_class_defs().get(base.id)
+                if (
+                    local is not None
+                    and not self._is_locally_shadowed("builtins", base.id, base.id)
+                    and self._is_enum_class(local, seen | {base.id})
+                ):
+                    return True
+        return False
 
     def check_for_b049(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         # Decorators are applied bottom-up, so a property/classmethod/staticmethod

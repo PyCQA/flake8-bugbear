@@ -159,3 +159,80 @@ class Permission(enum.Flag):
 class Meta(enum.EnumType):
     @cache  # B019: 5
     def cached_method(cls, y): ...
+
+
+# An enum without members can be the base of other enums
+class LabeledEnum(Enum):
+    @cache
+    def label(self): ...
+
+
+class Shape(LabeledEnum):
+    ROUND = 1
+
+    @cache
+    def cached_method(self, y): ...
+
+
+class TextEnum(str, LabeledEnum):
+    pass
+
+
+class Unit(TextEnum):
+    METRE = "m"
+
+    @functools.lru_cache
+    def lru_cached_method(self, y): ...
+
+
+# The base is a parameter here, not the enum above
+def make_class(LabeledEnum):
+    class Made(LabeledEnum):
+        @cache  # B019: 9
+        def cached_method(self, y): ...
+
+    return Made
+
+
+# The class body hides the enum above
+class Outer:
+    class LabeledEnum:
+        pass
+
+    class Inner(LabeledEnum):
+        @cache  # B019: 9
+        def cached_method(self, y): ...
+
+    class InnerShape(TextEnum):
+        @cache
+        def cached_method(self, y): ...
+
+
+# A class of this module that is not an enum
+class Plain:
+    pass
+
+
+class PlainChild(Plain):
+    @cache  # B019: 5
+    def cached_method(self, y): ...
+
+
+# `Rebound` is bound twice, so it isn't resolved
+class Rebound(Enum):
+    pass
+
+
+class Rebound:
+    pass
+
+
+class ReboundChild(Rebound):
+    @cache  # B019: 5
+    def cached_method(self, y): ...
+
+
+# A class named like its base must not recurse forever
+class Loop(Loop):
+    @cache  # B019: 5
+    def cached_method(self, y): ...
