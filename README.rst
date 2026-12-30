@@ -912,6 +912,8 @@ UNRELEASED
 * B905: don't report ``zip()`` with fewer than two iterables, as in ``zip(items)``,
   where ``strict=`` has no lengths to compare. A call with an unpacked argument is
   still reported, as in ``zip(*rows)``.
+* B023: don't report a lambda that is assigned to a name and only called in the same
+  iteration.
 
 26.12.30
 ~~~~~~~~
