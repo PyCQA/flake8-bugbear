@@ -891,6 +891,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B018, B031 and other checks that look up builtins: use the binding in effect at
+  the call instead of the last one in the function or class. For example, ``len([])``
+  in a class body is reported even if the class defines ``len()`` after it.
+
 26.12.30
 ~~~~~~~~
 
@@ -1182,8 +1186,6 @@ UNRELEASED
   a concatenation of lists or an already repeated list.
 * B046: detect lists built by repetition or concatenation in
   ``dict.fromkeys()``, e.g. ``dict.fromkeys(keys, [0] * width)``.
-* Evaluate local shadow state at the call site instead of scope end (while
-  still accounting for rebindings elsewhere in a loop body).
 
 26.12.18
 ~~~~~~~~

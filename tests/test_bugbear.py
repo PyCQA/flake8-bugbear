@@ -411,6 +411,75 @@ def test_global_declarations_restore_module_shadow_state(
             "        sorted = mylib.sort_in_place\n",
             [],
         ),
+        (
+            "B018",
+            "class C:\n"
+            "    if len := make():\n"
+            "        len([])\n"
+            "    while sorted := make():\n"
+            "        sorted([])\n",
+            [],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    try:\n"
+            "        from mylib import len\n"
+            "        setup()\n"
+            "    except ValueError:\n"
+            "        len([])\n"
+            "    else:\n"
+            "        if flag:\n"
+            "            len([])\n"
+            "    finally:\n"
+            "        if flag:\n"
+            "            len([])\n",
+            [],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    try:\n"
+            "        setup()\n"
+            "    except ValueError:\n"
+            "        len = make()\n"
+            "    else:\n"
+            "        if flag:\n"
+            "            len([])\n",
+            [8],
+        ),
+        (
+            "B018",
+            "class C:\n"
+            "    match value:\n"
+            "        case 1 if len := make():\n"
+            "            len([])\n"
+            "        case 2:\n"
+            "            sorted = make()\n"
+            "        case _:\n"
+            "            sorted([])\n",
+            [8],
+        ),
+        (
+            "B018",
+            "def f(flag):\n"
+            "    if flag:\n"
+            "        from mylib import len\n"
+            "    else:\n"
+            "        len([])\n",
+            [],
+        ),
+        (
+            "B031",
+            "from itertools import groupby\n"
+            "def f(items):\n"
+            "    for _, group in groupby(items):\n"
+            "        from mylib import sorted\n"
+            "        group = sorted(group)\n"
+            "        list(group)\n"
+            "        list(group)\n",
+            [6, 7],
+        ),
     ],
 )
 def test_local_shadow_state_uses_binding_at_call(
