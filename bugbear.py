@@ -4714,7 +4714,10 @@ class BugBearVisitor(ast.NodeVisitor):
             or (
                 (
                     (
-                        isinstance(node.value, (ast.UnaryOp, ast.BinOp))
+                        (
+                            isinstance(node.value, (ast.UnaryOp, ast.BinOp))
+                            or _is_plain_boolean_operation(node.value)
+                        )
                         and _is_useless_operation(node.value)
                     )
                     # a generator expression is lazy, so its body never runs, but
@@ -6426,7 +6429,7 @@ def _implicit_string_concatenations(source: str) -> Iterator[tuple[int, int]]:
 
 
 def _is_useless_operation(node: ast.expr) -> bool:
-    """Whether a unary or arithmetic operation, used as a statement, does nothing.
+    """Whether a unary, arithmetic or boolean operation does nothing.
 
     Every binary operator in it has to be arithmetic, and no operand may call,
     await, yield or assign: `f() + 1` still calls `f`. This also checks what a
@@ -6442,6 +6445,33 @@ def _is_useless_operation(node: ast.expr) -> bool:
         ):
             return False
     return True
+
+
+def _is_plain_boolean_operation(node: ast.expr) -> bool:
+    """Whether `and` or `or` only combines names, constants and comparisons.
+
+    Any other operand may be there to run conditionally: `debug and obj.attr` may
+    call a property getter, and a comprehension runs its loop.
+    """
+    return (
+        isinstance(node, ast.BoolOp)
+        and all(
+            isinstance(operand, (ast.Name, ast.Constant, ast.Compare))
+            for operand in _boolean_operands(node)
+        )
+        and not any(isinstance(child, ast.comprehension) for child in ast.walk(node))
+    )
+
+
+def _boolean_operands(node: ast.expr) -> list[ast.expr]:
+    """The operands of nested `and`, `or` and `not`."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return _boolean_operands(node.operand)
+    if isinstance(node, ast.BoolOp):
+        return [
+            operand for value in node.values for operand in _boolean_operands(value)
+        ]
+    return [node]
 
 
 def _is_named_like_class(node: ast.expr) -> bool:

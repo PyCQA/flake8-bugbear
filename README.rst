@@ -317,9 +317,9 @@ More examples: `B017 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 **B018**: Found useless expression. Either assign it to a variable or remove it.
 The check also considers function calls without side-effects such as ``isinstance``,
-unary and arithmetic operations such as ``-x`` or ``a * b``, generator expressions
-(which are lazy, so their body never runs) and lambdas (which nothing can call), as
-long as what they evaluate right away doesn't call a function, like
+unary, arithmetic and boolean operations such as ``-x``, ``a * b`` or ``a and b``,
+generator expressions (which are lazy, so their body never runs) and lambdas (which
+nothing can call), as long as what they evaluate right away doesn't call a function, like
 ``(x for x in f())`` or ``lambda x=f(): x``. Calls to ``map``, ``filter``,
 ``reversed``, ``zip`` and ``enumerate`` are reported too: they are lazy, so in
 ``map(print, items)`` on its own line ``print`` is never called. Shifts, bitwise
@@ -328,6 +328,8 @@ effects, and so is an operation, a generator expression, a lambda with defaults 
 function call directly in a ``try`` or ``with`` block, where it may be run only to see
 it raise. The same goes for a tuple, list, set or dict there, such as
 ``os.fork, os.waitpid``, unless it contains a call or a comparison, or only constants.
+Boolean operations are only reported if they combine names, constants and comparisons:
+``debug and obj.attr`` may stand for an ``if`` that runs a property getter.
 Note that dangling commas will cause things to be interpreted as useless tuples.
 For example, in the statement ``print(".."),`` is the same as ``(print(".."),)``
 which is an unassigned tuple. Simply remove the comma to clear the error.
@@ -899,6 +901,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B018: report useless boolean operations used as statements, such as
+  ``a == b and c == d``.
 * B050: detect repeated generic types with a union in a type argument,
   as in ``list[int | None] | list[int | None]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in
