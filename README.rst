@@ -705,6 +705,9 @@ to raise a ``ValueError`` if the arguments are exhausted at differing lengths.
 
 Exclusions are `itertools.count <https://docs.python.org/3/library/itertools.html#itertools.count>`_, `itertools.cycle <https://docs.python.org/3/library/itertools.html#itertools.cycle>`_ and `itertools.repeat <https://docs.python.org/3/library/itertools.html#itertools.repeat>`_ (with times=None) since they are infinite iterators.
 
+A call with fewer than two iterables, like ``zip(items)``, is not reported since there are no lengths to compare.
+An unpacked argument can stand for any number of iterables so ``zip(*rows)`` is still reported.
+
 The ``strict=`` argument was added in Python 3.10, so don't enable this flag for code that should work on <3.10.
 For more information: https://peps.python.org/pep-0618/
 
@@ -896,6 +899,9 @@ UNRELEASED
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
 * B016: report raising a template string literal, as in ``raise t"bad value: {value}"``.
+* B905: don't report ``zip()`` with fewer than two iterables, as in ``zip(items)``,
+  where ``strict=`` has no lengths to compare. A call with an unpacked argument is
+  still reported, as in ``zip(*rows)``.
 
 26.12.30
 ~~~~~~~~

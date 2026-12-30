@@ -4841,6 +4841,12 @@ class BugBearVisitor(ast.NodeVisitor):
             and self._call_from_module(node.func, "builtins", {"zip"}, unbound=True)
         ):
             return
+        # Fewer than two iterables have no lengths to compare. An unpacked
+        # argument can stand for any number of them.
+        if len(node.args) < 2 and not any(
+            isinstance(arg, ast.Starred) for arg in node.args
+        ):
+            return
         for arg in node.args:
             if self._is_infinite_iterator(arg):
                 return
