@@ -891,6 +891,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+26.12.30
+~~~~~~~~
+
 * B009, B010, B043: report non-ASCII attribute names such as
   ``getattr(row, "नाम")`` when Python would preserve the name in
   ``row.नाम``. Names that change under Unicode normalization are left alone.
@@ -905,7 +908,7 @@ UNRELEASED
 * B040: count uses of an exception, and notes added to it, in the handlers of a
   ``try`` nested in its ``except`` block, such as ``raise other from exc``.
 * B031: don't report a group whose name is rebound to a part of a new container, as in
-  ``group = list(group)[:5]``, or to a value that has nothing to do with the group
+  ``group = list(group)[:5]``, or to a value that has nothing to do with the group.
 * B018: don't report a tuple, list, set or dict directly in a ``try`` or ``with``
   block, such as ``os.fork, os.waitpid``, where it may be there only to see a lookup
   raise. It is still reported if it contains a call or a comparison, as in
