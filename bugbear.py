@@ -6994,6 +6994,7 @@ B006_MUTABLE_COMPREHENSIONS = ("ListComp", "DictComp", "SetComp")
 B006_MUTABLE_CALLS = {
     "Counter",
     "OrderedDict",
+    "bytearray",
     "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",

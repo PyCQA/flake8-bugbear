@@ -916,6 +916,8 @@ UNRELEASED
   still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
+* B006: treat ``bytearray()`` as a mutable default. It was reported as B008 in a
+  function and not at all in a lambda or a ``typing.NamedTuple`` field.
 
 26.12.30
 ~~~~~~~~
