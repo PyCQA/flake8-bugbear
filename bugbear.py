@@ -5353,6 +5353,11 @@ class BugBearVisitor(ast.NodeVisitor):
             if value is None or slice_key is None:
                 return None
             return ("subscript", value, slice_key)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            # Keep a union in a type argument inside its enclosing generic.
+            left = self._b050_member_key(node.left, in_subscript=in_subscript)
+            right = self._b050_member_key(node.right, in_subscript=in_subscript)
+            return None if left is None or right is None else ("union", left, right)
         if isinstance(node, (ast.Tuple, ast.List)):
             keys = tuple(
                 self._b050_member_key(elt, in_subscript=in_subscript)

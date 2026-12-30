@@ -67,3 +67,12 @@ ok14 = tuple[int, ...] | tuple[int, ...]
 
 def shadowed(Union):
     return Union[int, int]
+
+# A union inside a type argument belongs to the enclosing generic.
+x: list[int | None] | list[int | None]  # B050: 22, "list[int | None]"
+y: Union[
+    Callable[[str | bytes], int],
+    Callable[[str | bytes], int],  # B050: 4, "Callable[[str | bytes], int]"
+]
+z: list[int | None] | list[str | None]
+with_call: list[make_type() | int] | list[make_type() | int]
