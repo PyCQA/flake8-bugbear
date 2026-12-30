@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+import builtins
+import importlib
 import io
 import itertools
 import os
@@ -19,6 +21,7 @@ import pytest
 from flake8.exceptions import PluginExecutionFailed
 
 from bugbear import (
+    B014_REDUNDANT_EXCEPTIONS,
     BugBearChecker,
     BugBearVisitor,
     _body_shadow_state,
@@ -490,6 +493,31 @@ def test_local_shadow_state_uses_binding_at_call(
     assert [
         e.lineno for e in visitor.errors if e.message.startswith(code)
     ] == expected_lines
+
+
+# Not every platform has these.
+B014_PLATFORM_EXCEPTIONS = frozenset(
+    {"WindowsError", "resource.error", "signal.ItimerError"}
+)
+
+
+@pytest.mark.parametrize(
+    ("primary", "name"),
+    sorted(
+        (primary, name)
+        for primary, names in B014_REDUNDANT_EXCEPTIONS.items()
+        for name in names
+    ),
+)
+def test_b014_redundant_exceptions_are_real(primary, name):
+    module, _, attribute = name.rpartition(".")
+    try:
+        exception = getattr(importlib.import_module(module or "builtins"), attribute)
+    except (ImportError, AttributeError):
+        if name not in B014_PLATFORM_EXCEPTIONS:
+            raise
+        pytest.skip(f"{name} does not exist on this platform")
+    assert issubclass(exception, getattr(builtins, primary))
 
 
 @pytest.mark.parametrize("star", ["", "*"])
