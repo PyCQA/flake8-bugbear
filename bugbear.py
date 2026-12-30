@@ -5173,7 +5173,12 @@ class BugBearVisitor(ast.NodeVisitor):
 
             current = []
             for name in names:
-                exc = getattr(builtins, name, None)
+                builtin_name = (
+                    self._imported_name("builtins", name)
+                    if handler.type is not None
+                    else name
+                )
+                exc = getattr(builtins, builtin_name, None)
                 if not (
                     isinstance(exc, type) and _typesafe_issubclass(exc, BaseException)
                 ):
@@ -5181,8 +5186,10 @@ class BugBearVisitor(ast.NodeVisitor):
                 # The module's own class or import of the same name, as in
                 # `from mylib import TimeoutError`, is not the builtin.
                 if handler.type is not None and (
-                    not self._bare_name_is_from("builtins", name, module_level=True)
-                    or self._is_locally_shadowed("builtins", name, name)
+                    not self._bare_name_is_from(
+                        "builtins", builtin_name, module_level=True, local=name
+                    )
+                    or self._is_locally_shadowed("builtins", builtin_name, name)
                 ):
                     continue
                 for caught_name, caught_exc in caught:
