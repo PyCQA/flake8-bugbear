@@ -3928,6 +3928,32 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return node.id in self._module_names[source]
 
+    def _active_scope_nodes(
+        self, scope: ast.AST, at: ast.AST | None
+    ) -> tuple[set[int] | None, ast.stmt | None]:
+        for pos, stack_node in enumerate(self.node_stack):
+            if stack_node is not scope:
+                continue
+            tail = list(self.node_stack[pos + 1 :])
+            if at is not None and (not tail or tail[-1] is not at):
+                tail.append(at)
+            if not (tail and any(s is tail[0] for s in scope.body)):
+                return None, None
+            stop_stmt = next((n for n in reversed(tail) if isinstance(n, ast.stmt)), None)
+            return {id(n) for n in tail}, stop_stmt
+        return None, None
+
+    def _scope_header_shadows(self, scope: ast.AST, local: str) -> bool:
+        if isinstance(
+            scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+        ):
+            return any(
+                local in names_from_assignments(gen.target) for gen in scope.generators
+            )
+        if isinstance(scope, FUNCTION_NODES):
+            return local in _function_arg_names(scope.args)
+        return False
+
     def _is_locally_shadowed(
         self,
         source: str,
@@ -3945,67 +3971,49 @@ class BugBearVisitor(ast.NodeVisitor):
             return shadowed
         module = self.contexts[0].node
         if isinstance(module, ast.Module):
-            if source not in self._module_names:
-                self._module_names[source] = _module_import_names(module, source)
-            source_modules = self._module_names[source]
+            source_modules = self._module_names.setdefault(
+                source, _module_import_names(module, source)
+            )
         else:
             source_modules = set()
         module_shadowed = shadowed
         last_idx = len(self.contexts) - 1
         for idx, context in enumerate(self.contexts[1:], start=1):
             scope = context.node
-            if isinstance(
-                scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-            ):
-                if any(
-                    local in names_from_assignments(gen.target)
-                    for gen in scope.generators
-                ):
-                    shadowed = True
-            elif isinstance(scope, FUNCTION_NODES):
-                if local in _function_arg_names(scope.args):
-                    shadowed = True
-            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
+            if self._scope_header_shadows(scope, local):
+                shadowed = True
+            has_body = isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or (
                 idx == last_idx and isinstance(scope, ast.ClassDef)
+            )
+            if not has_body:
+                continue
+            active_nodes: set[int] | None = None
+            stop_stmt: ast.stmt | None = None
+            if idx == last_idx and _body_has_binding(
+                scope.body, source, name, local, source_modules
             ):
-                active_nodes: set[int] | None = None
-                stop_stmt: ast.stmt | None = None
-                if idx == last_idx and _body_has_binding(
-                    scope.body, source, name, local, source_modules
-                ):
-                    for pos, stack_node in enumerate(self.node_stack):
-                        if stack_node is scope:
-                            tail = list(self.node_stack[pos + 1 :])
-                            if at is not None and (not tail or tail[-1] is not at):
-                                tail.append(at)
-                            if tail and any(s is tail[0] for s in scope.body):
-                                active_nodes = {id(n) for n in tail}
-                                for n in reversed(tail):
-                                    if isinstance(n, ast.stmt):
-                                        stop_stmt = n
-                                        break
-                            break
-                key = (
-                    scope,
-                    stop_stmt,
+                active_nodes, stop_stmt = self._active_scope_nodes(scope, at)
+            key = (
+                scope,
+                stop_stmt,
+                source,
+                name,
+                local,
+                shadowed,
+                module_shadowed,
+            )
+            if key not in self._body_shadows:
+                self._body_shadows[key] = _body_shadow_state(
+                    scope.body,
                     source,
                     name,
                     local,
+                    source_modules,
                     shadowed,
-                    module_shadowed,
+                    module_shadowed=module_shadowed,
+                    active_nodes=active_nodes,
                 )
-                if key not in self._body_shadows:
-                    self._body_shadows[key] = _body_shadow_state(
-                        scope.body,
-                        source,
-                        name,
-                        local,
-                        source_modules,
-                        shadowed,
-                        module_shadowed=module_shadowed,
-                        active_nodes=active_nodes,
-                    )
-                shadowed = self._body_shadows[key]
+            shadowed = self._body_shadows[key]
         return shadowed
 
     def _call_from_module(
