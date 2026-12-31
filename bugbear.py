@@ -1218,21 +1218,60 @@ def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
             for item in stmt.items
             if item.optional_vars is not None
         )
-    if isinstance(stmt, ast.Assign):
+    if isinstance(stmt, (ast.MatchAs, ast.MatchStar)):
+        return stmt.name == name
+    if isinstance(stmt, ast.MatchMapping):
+        return stmt.rest == name
+    if isinstance(stmt, ast.AugAssign):
+        return name in names_from_assignments(stmt.target)
+    if isinstance(stmt, ast.NamedExpr):
+        targets: Sequence[ast.expr] = [stmt.target]
+        value = stmt.value
+    elif isinstance(stmt, ast.Assign):
         targets, value = stmt.targets, stmt.value
     elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
         targets, value = [stmt.target], stmt.value
     else:
         return False
-    return not (isinstance(value, ast.Name) and value.id == name) and any(
-        name in names_from_assignments(t) for t in targets
+    is_identity = (
+        isinstance(value, ast.Name)
+        and value.id == name
+        and all(
+            isinstance(t, ast.Name) or name not in names_from_assignments(t)
+            for t in targets
+        )
+    )
+    return not is_identity and any(name in names_from_assignments(t) for t in targets)
+
+
+_PY2_BUILTIN_ALIASES = {"range": "xrange"}
+
+
+def _is_py2_builtin_import(node: ast.AST, source: str, name: str, local: str) -> bool:
+    if (
+        source != "builtins"
+        or not isinstance(node, ast.ImportFrom)
+        or node.level != 0
+        or node.module not in PY2_BUILTIN_MODULES
+    ):
+        return False
+    py2_names = {name, f"i{name}", _PY2_BUILTIN_ALIASES.get(name, name)}
+    return any(
+        (alias.asname or alias.name) == local and alias.name in py2_names
+        for alias in node.names
     )
 
 
 def _module_scope_nodes(node: ast.AST) -> Iterator[ast.AST]:
     """``node`` and its descendants, without the bodies of functions and classes."""
     yield node
-    if not isinstance(node, FUNCTION_NODES + (ast.ClassDef,)):
+    if isinstance(node, FUNCTION_NODES):
+        for expr in _b906_definition_exprs(node):
+            yield from _module_scope_nodes(expr)
+    elif isinstance(node, ast.ClassDef):
+        for header_node in (*node.decorator_list, *node.bases, *node.keywords):
+            yield from _module_scope_nodes(header_node)
+    else:
         for child in ast.iter_child_nodes(node):
             yield from _module_scope_nodes(child)
 
@@ -1330,16 +1369,10 @@ def _module_binding_is_from(
             if _binds_from_source(node, source, name, source_modules, local):
                 is_from = True
                 break
-            # Optional imports in try blocks can shadow builtins. Leave
-            # version-guarded imports alone (e.g. izip as zip on Python 2).
+            # Conditional Python 2 compatibility imports can alias builtins without
+            # shadowing them on Python 3 (e.g. izip as zip).
             if (
-                node is stmt
-                or isinstance(node, (ast.Assign, ast.AnnAssign))
-                or (
-                    isinstance(stmt, (ast.Try, ast.TryStar))
-                    and isinstance(node, (ast.Import, ast.ImportFrom))
-                    and getattr(node, "module", None) not in PY2_BUILTIN_MODULES
-                )
+                node is stmt or not _is_py2_builtin_import(node, source, name, local)
             ) and _rebinds_elsewhere(node, local):
                 is_from = False
     if is_from is None:
@@ -5199,11 +5232,24 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if not (
             isinstance(node.func, ast.Name)
-            and len(node.args) > 2
             and self._call_from_module(node.func, "builtins", {"map"}, unbound=True)
         ):
             return
-        if any(map(self._is_infinite_iterator, node.args[1:])):
+        # Expand literal unpacking to avoid reporting a known single iterable.
+        # Other unpacked arguments can stand for multiple iterables, as in zip().
+        args = [
+            item
+            for arg in node.args
+            for item in (
+                arg.value.elts
+                if isinstance(arg, ast.Starred)
+                and isinstance(arg.value, (ast.List, ast.Tuple))
+                else [arg]
+            )
+        ]
+        if len(args) <= 2 and not any(isinstance(arg, ast.Starred) for arg in args):
+            return
+        if any(map(self._is_infinite_iterator, args[1:])):
             return
         if not _has_explicit_strict(node):
             self.add_error("B912", node)
@@ -6138,6 +6184,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 and self._is_module_name(node.func.value, "itertools")
             )
         ) and not _has_explicit_strict(node):
+            # Every batch of an infinite iterator is complete.
+            iterables = node.args[:1] or [
+                kw.value for kw in node.keywords if kw.arg == "iterable"
+            ]
+            if any(map(self._is_infinite_iterator, iterables)):
+                return
             self.add_error("B911", node)
 
 
@@ -7117,7 +7169,9 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        call_path = ".".join(compose_call_path(node.func))
+        # `list[int]()` creates the same as `list()`
+        func = node.func.value if isinstance(node.func, ast.Subscript) else node.func
+        call_path = ".".join(compose_call_path(func))
         if call_path in B006_MUTABLE_CALLS:
             self.errors.append(self.error_code_calls(node.lineno, node.col_offset))
             self.generic_visit(node)

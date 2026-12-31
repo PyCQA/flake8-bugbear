@@ -495,6 +495,175 @@ def test_local_shadow_state_uses_binding_at_call(
     ] == expected_lines
 
 
+@pytest.mark.parametrize(
+    ("code", "source", "expected_lines"),
+    [
+        (
+            "B905",
+            "if flag:\n    def zip(a, b):\n        return []\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    class zip:\n        pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    from helpers import zip\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    import custom_zip as zip\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    for zip in items:\n        pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    with ctx() as zip:\n        pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if (zip := custom_zip):\n    _ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "try:\n    step()\nexcept ValueError as zip:\n    pass\n_ = zip([1], [2])\n",
+            [5],
+        ),
+        (
+            "B905",
+            "match value:\n    case zip:\n        pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "match value:\n    case [*zip]:\n        pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "match value:\n    case {**zip}:\n        pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    zip += other\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if (zip := zip):\n    pass\n_ = zip([1], [2])\n",
+            [3],
+        ),
+        (
+            "B905",
+            "a, zip = zip\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "a = zip = zip\n_ = zip([1], [2])\n",
+            [2],
+        ),
+        (
+            "B905",
+            "try:\n    step()\nexcept* ValueError as zip:\n    pass\n_ = zip([1], [2])\n",
+            [5],
+        ),
+        (
+            "B905",
+            "def f(x=(zip := custom_zip)):\n    pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "class C(metaclass=(zip := Meta)):\n    pass\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    from itertools import zip_longest as zip\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if flag:\n    from .itertools import izip as zip\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B905",
+            "if sys.version_info < (3,):\n"
+            "    from itertools import izip as zip\n"
+            "_ = zip([1], [2])\n",
+            [3],
+        ),
+        (
+            "B905",
+            "try:\n    from future_builtins import zip\nexcept ImportError:\n    pass\n"
+            "_ = zip([1], [2])\n",
+            [5],
+        ),
+        (
+            "B905",
+            "if flag:\n    from six.moves import urllib as zip\n_ = zip([1], [2])\n",
+            [],
+        ),
+        (
+            "B018",
+            "try:\n    from six.moves import imap as map\nexcept ImportError:\n    pass\n"
+            "map(print, items)\n",
+            [5],
+        ),
+        (
+            "B031",
+            "from itertools import groupby\n"
+            "if flag:\n"
+            "    from itertools import chain as groupby\n"
+            "def f(items):\n"
+            "    for _, group in groupby(items):\n"
+            "        list(group)\n",
+            [],
+        ),
+        (
+            "B909",
+            "if flag:\n"
+            "    def iter(xs):\n"
+            "        return xs\n"
+            "items = [1, 2]\n"
+            "for x in iter(items):\n"
+            "    items.append(x)\n",
+            [],
+        ),
+        (
+            "B909",
+            "items = [1, 2]\n"
+            "for x in iter(items):\n"
+            "    items.append(x)\n"
+            "if flag:\n"
+            "    def iter(xs):\n"
+            "        return xs\n",
+            [3],
+        ),
+    ],
+)
+def test_compound_module_level_rebinding(
+    code: str, source: str, expected_lines: list[int]
+) -> None:
+    visitor = BugBearVisitor(filename="example.py", lines=source.splitlines())
+    visitor.visit(ast.parse(source))
+    assert [
+        e.lineno for e in visitor.errors if e.message.startswith(code)
+    ] == expected_lines
+
+
 # Not every platform has these.
 B014_PLATFORM_EXCEPTIONS = frozenset(
     {"WindowsError", "resource.error", "signal.ItimerError"}
