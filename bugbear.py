@@ -1676,6 +1676,42 @@ def _contains_mutable_literal(node: ast.expr) -> bool:
     return _is_list_expression(node)
 
 
+def _values_bound_to(
+    name: str, target: ast.expr, value: ast.expr
+) -> Iterator[ast.expr]:
+    """The part of ``value`` that an assignment to ``target`` binds ``name`` to.
+
+    That is ``list(group)`` for ``group`` in ``key, group = key[0], list(group)``.
+    Nothing if ``name`` is unpacked from anything but a tuple or list display.
+    """
+    if isinstance(target, ast.Name):
+        if target.id == name:
+            yield value
+    elif (
+        isinstance(target, (ast.Tuple, ast.List))
+        and isinstance(value, (ast.Tuple, ast.List))
+        and len(target.elts) == len(value.elts)
+    ):
+        for item_target, item in zip(target.elts, value.elts, strict=True):
+            yield from _values_bound_to(name, item_target, item)
+
+
+def _always_evaluates(node: ast.AST, child: ast.AST) -> bool:
+    """Whether running ``node`` always evaluates its ``child`` expression."""
+    if isinstance(node, ast.BoolOp):
+        return child is node.values[0]
+    if isinstance(node, ast.Compare):
+        return child not in node.comparators[1:]
+    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+        # an assignment evaluates its value before a target like `x[len(y)]`
+        return child is node.value
+    if isinstance(node, ast.Assert):
+        return child is node.test
+    return isinstance(node, (ast.Expr, ast.expr, ast.keyword)) and not isinstance(
+        node, ast.Lambda
+    )
+
+
 def _runs_once(generator: ast.comprehension) -> bool:
     """Whether a generator assigns a single value, as in `for y in [f(x)]`."""
     return (
@@ -3778,15 +3814,20 @@ class BugBearVisitor(ast.NodeVisitor):
     def _is_b031_group_materialization(self, node: ast.AST, group_name: str) -> bool:
         if isinstance(node, ast.Assign):
             targets = node.targets
-        elif isinstance(node, ast.AnnAssign):
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
             targets = [node.target]
         else:
             return False
 
-        return (
-            node.value is not None
-            and any(isinstance(t, ast.Name) and t.id == group_name for t in targets)
-            and not self._may_hold_b031_group(node.value, group_name)
+        if node.value is None:
+            return False
+        values = [
+            value
+            for target in targets
+            for value in _values_bound_to(group_name, target, node.value)
+        ]
+        return bool(values) and not any(
+            self._may_hold_b031_group(value, group_name) for value in values
         )
 
     def _may_hold_b031_group(self, value: ast.expr, group_name: str) -> bool:
@@ -3879,6 +3920,8 @@ class BugBearVisitor(ast.NodeVisitor):
         What follows it can also run after a path that left it early, for example
         with `break`, so the usages on those paths count too.
         """
+        if num_usages < 0:
+            return num_usages
         outer_left_usages, self._b031_left_usages = self._b031_left_usages, 0
         if isinstance(code, list):
             usages = self._check_b031_group_usages(
@@ -3908,14 +3951,17 @@ class BugBearVisitor(ast.NodeVisitor):
         )
         path_usages = []
         for case in node.cases:
+            case_usages = num_usages
             if case.guard is not None:
-                # If the guard is false, the next case is tried after it.
-                num_usages = self._check_b031_group_usage(
+                case_usages = self._check_b031_group_usage(
                     case.guard, group_name, num_usages, repeated
                 )
+                # If the guard is false, the next case is tried after it. If the
+                # pattern doesn't match, the guard doesn't run.
+                num_usages = max(num_usages, case_usages)
             path_usages.append(
                 self._check_b031_group_usages(
-                    case.body, group_name, num_usages, repeated
+                    case.body, group_name, case_usages, repeated
                 )
             )
         # Only one case can execute, or none of them if no pattern matches.
@@ -3998,6 +4044,14 @@ class BugBearVisitor(ast.NodeVisitor):
                 node, group_name, num_usages, repeated
             )
 
+        if isinstance(node, ast.NamedExpr):
+            num_usages = self._check_b031_group_usage(
+                node.value, group_name, num_usages, repeated
+            )
+            if self._is_b031_group_materialization(node, group_name):
+                return -1
+            return num_usages
+
         children: Iterable[ast.AST] = ast.iter_child_nodes(node)
         if (
             num_usages == 0
@@ -4015,6 +4069,11 @@ class BugBearVisitor(ast.NodeVisitor):
             children = node.args[1:]
 
         for child in children:
+            if _always_evaluates(node, child):
+                num_usages = self._check_b031_group_usage(
+                    child, group_name, num_usages, repeated
+                )
+                continue
             # Other constructs may contain optional or deferred execution.
             # Keep usage counts, but do not assume their assignments ran.
             num_usages = self._check_b031_optional_usages(
@@ -4041,8 +4100,12 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             # Apart from the first iterable, the name is the comprehension's own.
             return num_usages
-        return self._check_b031_comprehension_usages(
-            node, 0, group_name, num_usages, repeated or not _runs_once(first)
+        # It may have no items, so an assignment expression in it is not definite.
+        return max(
+            num_usages,
+            self._check_b031_comprehension_usages(
+                node, 0, group_name, num_usages, repeated or not _runs_once(first)
+            ),
         )
 
     def _check_b031_comprehension_usages(
