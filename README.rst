@@ -974,6 +974,8 @@ UNRELEASED
   unpacked arguments can contain multiple iterables of different lengths.
 * B911: don't report ``itertools.batched()`` with an infinite iterator such as
   ``itertools.count()``, whose batches are all complete.
+* B905, B911, B912: don't take ``itertools.repeat(*args)`` for an infinite iterator,
+  since the unpacked arguments may include ``times``.
 
 26.12.30
 ~~~~~~~~
