@@ -5136,11 +5136,24 @@ class BugBearVisitor(ast.NodeVisitor):
             return
         if not (
             isinstance(node.func, ast.Name)
-            and len(node.args) > 2
             and self._call_from_module(node.func, "builtins", {"map"}, unbound=True)
         ):
             return
-        if any(map(self._is_infinite_iterator, node.args[1:])):
+        # Expand literal unpacking to avoid reporting a known single iterable.
+        # Other unpacked arguments can stand for multiple iterables, as in zip().
+        args = [
+            item
+            for arg in node.args
+            for item in (
+                arg.value.elts
+                if isinstance(arg, ast.Starred)
+                and isinstance(arg.value, (ast.List, ast.Tuple))
+                else [arg]
+            )
+        ]
+        if len(args) <= 2 and not any(isinstance(arg, ast.Starred) for arg in args):
+            return
+        if any(map(self._is_infinite_iterator, args[1:])):
             return
         if not _has_explicit_strict(node):
             self.add_error("B912", node)

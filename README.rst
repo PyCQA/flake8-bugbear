@@ -946,6 +946,8 @@ UNRELEASED
   function and not at all in a lambda or a ``typing.NamedTuple`` field.
 * B006, B008, B039: look through type arguments, so ``list[int]()`` as a default is
   B006 like ``list()``, and ``frozenset[str]()`` is allowed like ``frozenset()``.
+* B912: report ``map(function, *iterables)`` without ``strict=`` because the
+  unpacked arguments can contain multiple iterables of different lengths.
 
 26.12.30
 ~~~~~~~~
