@@ -6075,6 +6075,12 @@ class BugBearVisitor(ast.NodeVisitor):
                 and self._is_module_name(node.func.value, "itertools")
             )
         ) and not _has_explicit_strict(node):
+            # Every batch of an infinite iterator is complete.
+            iterables = node.args[:1] or [
+                kw.value for kw in node.keywords if kw.arg == "iterable"
+            ]
+            if any(map(self._is_infinite_iterator, iterables)):
+                return
             self.add_error("B911", node)
 
 
