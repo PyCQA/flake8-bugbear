@@ -927,6 +927,8 @@ UNRELEASED
   still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
+* B023: don't report a function that is only returned, since that ends the loop, as in
+  ``def callback(): ...`` followed by ``return callback``.
 * B902: don't report the ``cls`` argument of a method that the class body turns
   into a class method with ``name = classmethod(name)``, as in Django's
   ``QuerySet.as_manager``. ``name = staticmethod(name)`` is handled like the
