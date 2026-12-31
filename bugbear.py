@@ -5849,14 +5849,14 @@ class BugBearVisitor(ast.NodeVisitor):
         )
 
     def _b909_unwrap(self, expr: ast.expr) -> tuple[ast.expr, bool]:
-        """Find the underlying iterable and whether enumerate changed the loop target."""
+        """Find the underlying iterable and whether the loop target isn't its item."""
         iterable = expr
         enumerated = False
         while isinstance(iterable, ast.Call) and iterable.args:
             func = iterable.func
             if not (
                 isinstance(func, ast.Name)
-                and func.id in {"iter", "enumerate", "reversed"}
+                and func.id in {"iter", "enumerate", "reversed", "filter", "map"}
                 and self._b909_is_builtin(func)
             ):
                 # Keep the existing alias lookup for a single enumerate() call.
@@ -5865,6 +5865,13 @@ class BugBearVisitor(ast.NodeVisitor):
                 ):
                     return iterable.args[0], True
                 break
+            if func.id in {"filter", "map"}:
+                if len(iterable.args) != 2:
+                    break
+                # filter() yields the items, map() what the function returns for them
+                enumerated |= func.id == "map"
+                iterable = iterable.args[1]
+                continue
             if func.id == "enumerate":
                 enumerated = True
             elif len(iterable.args) != 1 or iterable.keywords:

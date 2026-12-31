@@ -737,7 +737,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)`` and ``iter(x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)`` and ``map(function, x)`` are checked against ``x``.
 
 .. _B910:
 
@@ -904,6 +904,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: also check loops over ``filter(function, x)`` and ``map(function, x)`` for
+  mutations of ``x``, as in ``for item in filter(is_old, items): items.remove(item)``.
 * B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the
   dictionary or its views.
 * B018: report useless boolean operations used as statements, such as
