@@ -762,6 +762,8 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 **B911**: ``itertools.batched()`` without an explicit `strict=` parameter set. ``strict=True`` causes the resulting iterator to raise a ``ValueError`` if the final batch is shorter than ``n``.
 
+Infinite iterators are excluded, as in B905_, since all their batches are complete.
+
 The ``strict=`` argument was added in Python 3.13, so don't enable this flag for code that should work on <3.13.
 
 .. _B912:
@@ -968,6 +970,8 @@ UNRELEASED
   B006 like ``list()``, and ``frozenset[str]()`` is allowed like ``frozenset()``.
 * B912: report ``map(function, *iterables)`` without ``strict=`` because the
   unpacked arguments can contain multiple iterables of different lengths.
+* B911: don't report ``itertools.batched()`` with an infinite iterator such as
+  ``itertools.count()``, whose batches are all complete.
 
 26.12.30
 ~~~~~~~~
