@@ -904,6 +904,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B031: don't report a group that was saved with ``if len(group := list(group)) > 1:``
+  or ``key, group = key.title(), list(group)``, as for ``group = list(group)``.
 * B023: don't report a function defined in a loop that is only passed to a call that
   is done with it on return, such as ``sorted(rows, key=by_order)``,
   ``re.sub(pattern, replace, text)`` or ``list(map(convert, rows))``, as for a lambda.

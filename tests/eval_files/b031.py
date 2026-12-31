@@ -684,3 +684,70 @@ for _, group in groupby(items):
     rest = [group for group in group]  # B031: 31, "group"
 
 nested = [[list(group) for _, group in groupby(group)] for _, group in groupby(items)]
+
+# An assignment expression or a tuple assignment can save the group too
+for key, group in groupby(items):
+    if len(group := list(group)) > 1:
+        print(group)
+    print(key, group)
+
+for key, group in groupby(items):
+    if (group := sorted(group)) and key:
+        print(group, len(group))
+    print(group)
+
+for _, group in groupby(items):
+    print(len(group := [*group]), group, group)
+
+for _, group in groupby(items):
+    for item in (group := list(group)):
+        print(item, group)
+    print(group)
+
+for key, group in groupby(items):
+    key, group = key.title(), list(group)
+    print(group)
+    print(group)
+
+# These may still hold the generator
+for _, group in groupby(items):
+    print(group := iter(group))
+    print(group)  # B031: 10, "group"
+
+for key, group in groupby(items):
+    key, group = list(key), [group]
+    print(group)  # B031: 10, "group"
+
+for key, group in groupby(items):
+    key, group = list(group), group  # B031: 30, "group"
+
+# An assignment expression that may not run doesn't replace the group after it
+for key, group in groupby(items):
+    if key and (group := list(group)):
+        pass
+    print(group)
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    print(1 < 2 < len(group := list(group)))
+    print(group)
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    sizes = [len(group := list(group)) for _ in shoppers]  # B031: 31, "group"
+    print(group)
+    print(group)  # B031: 10, "group"
+
+for _, group in groupby(items):
+    later = lambda: (group := [])
+    print(group)
+    print(group)  # B031: 10, "group"
+
+for key, group in groupby(items):
+    match key:
+        case "greens" if (group := list(group)):
+            print(group)
+            print(group)
+        case _:
+            print(group)
+            print(group)  # B031: 18, "group"
