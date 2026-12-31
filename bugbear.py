@@ -3450,15 +3450,29 @@ class BugBearVisitor(ast.NodeVisitor):
             return False
         # a call reached through another deferred body happens whenever that
         # body is run, which may be long after the loop has finished
-        is_used = id(reference) in called_names
-        node: ast.AST | None = parents.get(id(reference))
+        is_called = id(reference) in called_names
+        is_returned = is_passed = False
+        child: ast.AST = reference
+        node = parents.get(id(reference))
         while node is not None and node is not loop_node:
             if isinstance(node, (*FUNCTION_NODES, ast.GeneratorExp)):
                 return False
-            # nothing rebinds the loop's variables after a `return`
-            is_used = is_used or isinstance(node, ast.Return)
-            node = parents.get(id(node))
-        return is_used
+            if isinstance(node, ast.Return):
+                # nothing rebinds the loop's variables after a `return`
+                is_returned = True
+            elif isinstance(node, ast.Call) and not is_returned:
+                is_passed = True
+            elif is_passed and (
+                isinstance(node, (ast.With, ast.AsyncWith))
+                or isinstance(node, (ast.Try, ast.TryStar))
+                and node.handlers
+                and child in node.body
+            ):
+                # the call can keep the function and raise, and the loop goes on
+                # if the exception is caught, also by `with suppress(...)`
+                is_returned = False
+            child, node = node, parents.get(id(node))
+        return is_called or is_returned
 
     def check_for_b024_and_b027(self, node: ast.ClassDef) -> None:  # noqa: C901
         """Check for inheritance from abstract classes in abc and lack of

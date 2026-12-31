@@ -1253,6 +1253,68 @@ def returned_lambda_with_a_name(names):
             return callback
 
 
+# still errors: the call can keep the function and raise, and then the loop goes on
+def returned_from_a_try(hosts, closers):
+    for host in hosts:
+
+        def close():
+            return host  # B023: 19, "host"
+
+        try:
+            return connect(host, closers, close)
+        except OSError:
+            continue
+
+
+def returned_from_a_with(hosts, closers):
+    for host in hosts:
+
+        def close():
+            return host  # B023: 19, "host"
+
+        with suppress(OSError):
+            return connect(host, closers, close)
+
+
+# OK because nothing in these can keep the function and then continue the loop
+def returned_from_a_try_without_a_call(hosts):
+    for host in hosts:
+
+        def close():
+            return host
+
+        try:
+            check(host)
+            return host, close
+        except OSError:
+            continue
+
+
+def returned_from_a_with_without_a_call(hosts):
+    for host in hosts:
+
+        def close():
+            return host
+
+        with suppress(OSError):
+            check(host)
+            return host, close
+
+
+def returned_from_an_else(hosts, closers):
+    for host in hosts:
+
+        def close():
+            return host
+
+        try:
+            check(host)
+        except OSError:
+            continue
+        else:
+            return connect(host, closers, close)
+
+
 # still errors: the lambda is also kept
 def returned_and_kept_lambda(names):
     for name in names:
