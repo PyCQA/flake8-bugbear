@@ -1215,21 +1215,59 @@ def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
             for item in stmt.items
             if item.optional_vars is not None
         )
-    if isinstance(stmt, ast.Assign):
+    if isinstance(stmt, (ast.MatchAs, ast.MatchStar, ast.ExceptHandler)):
+        return stmt.name == name
+    if isinstance(stmt, ast.MatchMapping):
+        return stmt.rest == name
+    if isinstance(stmt, ast.AugAssign):
+        return name in names_from_assignments(stmt.target)
+    if isinstance(stmt, ast.NamedExpr):
+        targets: Sequence[ast.expr] = [stmt.target]
+        value = stmt.value
+    elif isinstance(stmt, ast.Assign):
         targets, value = stmt.targets, stmt.value
     elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
         targets, value = [stmt.target], stmt.value
     else:
         return False
-    return not (isinstance(value, ast.Name) and value.id == name) and any(
-        name in names_from_assignments(t) for t in targets
+    is_identity = (
+        isinstance(value, ast.Name)
+        and value.id == name
+        and all(isinstance(t, ast.Name) and t.id == name for t in targets)
+    )
+    return not is_identity and any(name in names_from_assignments(t) for t in targets)
+
+
+_PY2_BUILTIN_ALIASES = {"range": "xrange"}
+
+
+def _is_py2_builtin_import(
+    node: ast.AST, source: str, name: str, local: str
+) -> bool:
+    if (
+        source != "builtins"
+        or not isinstance(node, ast.ImportFrom)
+        or node.level != 0
+        or node.module not in PY2_BUILTIN_MODULES
+    ):
+        return False
+    py2_names = {name, f"i{name}", _PY2_BUILTIN_ALIASES.get(name, name)}
+    return any(
+        (alias.asname or alias.name) == local and alias.name in py2_names
+        for alias in node.names
     )
 
 
 def _module_scope_nodes(node: ast.AST) -> Iterator[ast.AST]:
     """``node`` and its descendants, without the bodies of functions and classes."""
     yield node
-    if not isinstance(node, FUNCTION_NODES + (ast.ClassDef,)):
+    if isinstance(node, FUNCTION_NODES):
+        for expr in _b906_definition_exprs(node):
+            yield from _module_scope_nodes(expr)
+    elif isinstance(node, ast.ClassDef):
+        for header_node in (*node.decorator_list, *node.bases, *node.keywords):
+            yield from _module_scope_nodes(header_node)
+    else:
         for child in ast.iter_child_nodes(node):
             yield from _module_scope_nodes(child)
 
@@ -1327,16 +1365,10 @@ def _module_binding_is_from(
             if _binds_from_source(node, source, name, source_modules, local):
                 is_from = True
                 break
-            # Optional imports in try blocks can shadow builtins. Leave
-            # version-guarded imports alone (e.g. izip as zip on Python 2).
+            # Conditional Python 2 compatibility imports can alias builtins without
+            # shadowing them on Python 3 (e.g. izip as zip).
             if (
-                node is stmt
-                or isinstance(node, (ast.Assign, ast.AnnAssign))
-                or (
-                    isinstance(stmt, (ast.Try, ast.TryStar))
-                    and isinstance(node, (ast.Import, ast.ImportFrom))
-                    and getattr(node, "module", None) not in PY2_BUILTIN_MODULES
-                )
+                node is stmt or not _is_py2_builtin_import(node, source, name, local)
             ) and _rebinds_elsewhere(node, local):
                 is_from = False
     if is_from is None:
