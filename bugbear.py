@@ -6048,6 +6048,7 @@ class B909Checker(ast.NodeVisitor):
         "insert",
         "pop",
         "popitem",
+        "move_to_end",
         "setdefault",
         "update",
         "intersection_update",

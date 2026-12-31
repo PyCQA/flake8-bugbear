@@ -904,6 +904,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the
+  dictionary or its views.
 * B018: report useless boolean operations used as statements, such as
   ``a == b and c == d``.
 * B050: detect repeated generic types with a union in a type argument,
