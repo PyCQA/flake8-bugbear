@@ -6,6 +6,14 @@ So you want to help out? **Awesome**. Go you!
 
 We use GitHub. To get started I'd suggest visiting https://guides.github.com/
 
+## What to contribute
+
+``flake8-bugbear`` focuses on likely bugs and design problems in Python code and the
+Python standard library.  Checks that are specific to third-party libraries are out of
+scope for this plugin; please propose them in a dedicated plugin for that library (or a
+security-focused tool when appropriate) instead.  If you are unsure whether a check
+fits, open an issue before starting a PR.
+
 ### Pre Install
 
 Please make sure your system has the following:
