@@ -804,7 +804,7 @@ for elem in map(str.lower, some_list):
 for elem in some_list.filter(is_old, some_list):
     some_list.remove(elem)
 # more than one iterable isn't checked
-for elem in map(max, some_list, others):
+for elem in map(max, some_list, others, strict=True):
     some_list.append(elem)
 
 
