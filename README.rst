@@ -899,6 +899,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the
+  dictionary or its views.
 * B050: detect repeated generic types with a union in a type argument,
   as in ``list[int | None] | list[int | None]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in
