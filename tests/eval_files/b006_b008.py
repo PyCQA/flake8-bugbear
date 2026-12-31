@@ -73,6 +73,9 @@ async def async_this_too(value=collections.defaultdict()): ...  # B006: 31
 def dont_forget_me(value=collections.deque()): ...  # B006: 25
 
 
+def bytearray_too(value=bytearray()): ...  # B006: 24
+
+
 # N.B. we're also flagging the function call in the comprehension
 def list_comprehension_also_not_okay(default=[i**2 for i in range(3)]):  # B006: 45  # B008: 60
     pass
@@ -251,4 +254,24 @@ def literal_in_condition(a=1 if [x for x in y] else 2):
 
 
 def empty_literal_first_operand(a=[] or None):
+    pass
+
+
+# Type arguments don't change what a call creates
+def list_with_type_argument(a=list[int]()):  # B006: 30
+    pass
+
+
+def defaultdict_with_type_arguments(a=collections.defaultdict[str, list[int]](list)):  # B006: 38
+    pass
+
+
+read_items = lambda a=dict[str, int](): a  # B006: 22
+
+
+def immutable_with_type_arguments(a=frozenset[str](), b=tuple[int, ...]()):
+    pass
+
+
+def other_call_on_a_subscript(a=factories["list"](), b=Box[int]()):  # B008: 32 # B008: 55
     pass

@@ -102,3 +102,19 @@ class NoErrorsMeta(type):
 
     @makeclassmethod
     def foo6(cls) -> None: ...
+
+
+# a wrapper which is assigned goes through the same list
+class WrappedByAssignment:
+    def foo1(cls) -> None: ...
+
+    foo1 = validator(foo1)
+
+    def foo2(self) -> None: ...  # B902: 13, "'self'", "class", "cls"
+
+    foo2 = other.validator(foo2)
+
+    # classmethod is default, but if not specified it's ignored
+    def foo3(cls) -> None: ...  # B902: 13, "'cls'", "instance", "self"
+
+    foo3 = classmethod(foo3)
