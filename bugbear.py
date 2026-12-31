@@ -1215,7 +1215,7 @@ def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
             for item in stmt.items
             if item.optional_vars is not None
         )
-    if isinstance(stmt, (ast.MatchAs, ast.MatchStar, ast.ExceptHandler)):
+    if isinstance(stmt, (ast.MatchAs, ast.MatchStar)):
         return stmt.name == name
     if isinstance(stmt, ast.MatchMapping):
         return stmt.rest == name
@@ -1233,7 +1233,10 @@ def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
     is_identity = (
         isinstance(value, ast.Name)
         and value.id == name
-        and all(isinstance(t, ast.Name) and t.id == name for t in targets)
+        and all(
+            isinstance(t, ast.Name) or name not in names_from_assignments(t)
+            for t in targets
+        )
     )
     return not is_identity and any(name in names_from_assignments(t) for t in targets)
 
@@ -1241,9 +1244,7 @@ def _rebinds_elsewhere(stmt: ast.AST, name: str) -> bool:
 _PY2_BUILTIN_ALIASES = {"range": "xrange"}
 
 
-def _is_py2_builtin_import(
-    node: ast.AST, source: str, name: str, local: str
-) -> bool:
+def _is_py2_builtin_import(node: ast.AST, source: str, name: str, local: str) -> bool:
     if (
         source != "builtins"
         or not isinstance(node, ast.ImportFrom)

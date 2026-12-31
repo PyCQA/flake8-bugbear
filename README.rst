@@ -899,6 +899,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B018, B031 and other checks that look up builtins: recognize module-level
+  rebindings inside compound statements (``if``, ``for``, ``with``, ``match``,
+  walrus expressions, and class/function headers) (#874).
 * B050: detect repeated generic types with a union in a type argument,
   as in ``list[int | None] | list[int | None]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in

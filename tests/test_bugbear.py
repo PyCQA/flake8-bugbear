@@ -536,7 +536,7 @@ def test_local_shadow_state_uses_binding_at_call(
         (
             "B905",
             "try:\n    step()\nexcept ValueError as zip:\n    pass\n_ = zip([1], [2])\n",
-            [],
+            [5],
         ),
         (
             "B905",
@@ -570,8 +570,13 @@ def test_local_shadow_state_uses_binding_at_call(
         ),
         (
             "B905",
+            "a = zip = zip\n_ = zip([1], [2])\n",
+            [2],
+        ),
+        (
+            "B905",
             "try:\n    step()\nexcept* ValueError as zip:\n    pass\n_ = zip([1], [2])\n",
-            [],
+            [5],
         ),
         (
             "B905",
