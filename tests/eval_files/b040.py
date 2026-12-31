@@ -466,3 +466,24 @@ try:
 except Exception as e:  # B040: 0
     e.add_note("...")
     task.exception()
+
+# an assignment expression keeps the exception like `error = e` does
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    if (error := e) and verbose:
+        print("failed")
+
+try:
+    ...
+except Exception as e:  # B040: 0
+    e.add_note("...")
+    if (error := other):
+        print("failed")
+
+# the note itself isn't a use, even if it is given a name
+try:
+    ...
+except Exception as e:  # B040: 0
+    e.add_note(note := str(e))
