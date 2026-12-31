@@ -7054,7 +7054,9 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        call_path = ".".join(compose_call_path(node.func))
+        # `list[int]()` creates the same as `list()`
+        func = node.func.value if isinstance(node.func, ast.Subscript) else node.func
+        call_path = ".".join(compose_call_path(func))
         if call_path in B006_MUTABLE_CALLS:
             self.errors.append(self.error_code_calls(node.lineno, node.col_offset))
             self.generic_visit(node)
