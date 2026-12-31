@@ -73,6 +73,9 @@ async def async_this_too(value=collections.defaultdict()): ...  # B006: 31
 def dont_forget_me(value=collections.deque()): ...  # B006: 25
 
 
+def bytearray_too(value=bytearray()): ...  # B006: 24
+
+
 # N.B. we're also flagging the function call in the comprehension
 def list_comprehension_also_not_okay(default=[i**2 for i in range(3)]):  # B006: 45  # B008: 60
     pass
