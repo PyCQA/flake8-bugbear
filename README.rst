@@ -43,6 +43,8 @@ library is popular.  Such checks are a better fit for a dedicated flake8 plugin 
 that library, or for a security-focused tool such as `Bandit
 <https://github.com/PyCQA/bandit>`_ when the issue is security-related.
 
+Existing pytest support is an exception; we don't plan to add other libraries.
+
 If you are unsure whether a proposed check fits ``flake8-bugbear``, please open an
 issue describing the bug pattern before starting a PR.
 
