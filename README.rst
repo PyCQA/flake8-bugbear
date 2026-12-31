@@ -933,6 +933,8 @@ UNRELEASED
   ``import re as _re`` with ``_re.compile(...)`` or
   ``from operator import itemgetter as ig`` with ``ig(1)``. Aliases were only
   resolved for ``extend-immutable-calls``.
+* B006: treat ``bytearray()`` as a mutable default. It was reported as B008 in a
+  function and not at all in a lambda or a ``typing.NamedTuple`` field.
 
 26.12.30
 ~~~~~~~~
