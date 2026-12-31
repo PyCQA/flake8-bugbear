@@ -1,6 +1,6 @@
 """
 Should emit:
-B018 - on lines 10-21
+B018 - on lines 10-21, 60-65
 """
 
 
@@ -52,5 +52,56 @@ def expected_to_raise(a, raises):
         a + "x"
     try:
         -a
+    except TypeError:
+        pass
+
+
+def boolean_operations(a, b, c, d):
+    a and b  # B018: 4, "BoolOp"
+    a == b and c == d  # B018: 4, "BoolOp"
+    a or b == 1 or None  # B018: 4, "BoolOp"
+    a.x == b and a["y"] == c  # B018: 4, "BoolOp"
+    not a and b  # B018: 4, "BoolOp"
+    (a or b) and not (c and d)  # B018: 4, "BoolOp"
+
+
+def boolean_side_effects(a, b, c, f):
+    a and f()
+    a or f()
+    a and (x := b)
+    a or (yield b)
+    a and (b >> c)
+    a and b == f()
+
+
+def conditional_access(debug, cache, obj):
+    # an attribute or item may run a getter, as in `obj.attr` on its own
+    debug and obj.attr
+    obj.attr and debug
+    cache or obj["key"]
+    debug and (cache or obj.attr)
+    (cache and obj["key"]) or debug
+    debug and not (cache or obj["key"])
+    debug and not obj.attr
+    debug and (obj.attr or cache)
+    debug and (obj.attr if cache else None)
+    debug and (obj["key"],)
+    debug and +obj.attr
+    debug and (obj["key"] + 0)
+    # a comprehension runs its loop, and a generator expression calls `iter()`
+    debug and [item for item in obj]
+    debug and (item for item in obj)
+    debug and [item for item in obj] != []
+
+
+async def boolean_awaits(a, b):
+    a and (await b)
+
+
+def boolean_expected_to_raise(a, b, raises):
+    with raises(TypeError):
+        a and b < "x"
+    try:
+        a or b < "x"
     except TypeError:
         pass
