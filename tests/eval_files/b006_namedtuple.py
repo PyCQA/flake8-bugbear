@@ -20,6 +20,7 @@ class Job(NamedTuple):
     squares: list[int] = [i**2 for i in range(3)]  # B006: 25
     counts: dict[str, int] = dict()  # B006: 29
     buffer: bytearray = bytearray()  # B006: 24
+    sizes: list[int] = list[int]()  # B006: 23
     groups: defaultdict[str, list[int]] = defaultdict(list)  # B006: 42
     sort_key: object = lambda job, cache={}: cache  # B006: 41
 

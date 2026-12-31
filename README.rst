@@ -944,6 +944,8 @@ UNRELEASED
   resolved for ``extend-immutable-calls``.
 * B006: treat ``bytearray()`` as a mutable default. It was reported as B008 in a
   function and not at all in a lambda or a ``typing.NamedTuple`` field.
+* B006, B008, B039: look through type arguments, so ``list[int]()`` as a default is
+  B006 like ``list()``, and ``frozenset[str]()`` is allowed like ``frozenset()``.
 
 26.12.30
 ~~~~~~~~

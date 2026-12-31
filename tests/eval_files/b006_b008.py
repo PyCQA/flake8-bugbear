@@ -255,3 +255,23 @@ def literal_in_condition(a=1 if [x for x in y] else 2):
 
 def empty_literal_first_operand(a=[] or None):
     pass
+
+
+# Type arguments don't change what a call creates
+def list_with_type_argument(a=list[int]()):  # B006: 30
+    pass
+
+
+def defaultdict_with_type_arguments(a=collections.defaultdict[str, list[int]](list)):  # B006: 38
+    pass
+
+
+read_items = lambda a=dict[str, int](): a  # B006: 22
+
+
+def immutable_with_type_arguments(a=frozenset[str](), b=tuple[int, ...]()):
+    pass
+
+
+def other_call_on_a_subscript(a=factories["list"](), b=Box[int]()):  # B008: 32 # B008: 55
+    pass
