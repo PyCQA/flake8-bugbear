@@ -317,9 +317,9 @@ More examples: `B017 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 
 **B018**: Found useless expression. Either assign it to a variable or remove it.
 The check also considers function calls without side-effects such as ``isinstance``,
-unary and arithmetic operations such as ``-x`` or ``a * b``, generator expressions
-(which are lazy, so their body never runs) and lambdas (which nothing can call), as
-long as what they evaluate right away doesn't call a function, like
+unary, arithmetic and boolean operations such as ``-x``, ``a * b`` or ``a and b``,
+generator expressions (which are lazy, so their body never runs) and lambdas (which
+nothing can call), as long as what they evaluate right away doesn't call a function, like
 ``(x for x in f())`` or ``lambda x=f(): x``. Calls to ``map``, ``filter``,
 ``reversed``, ``zip`` and ``enumerate`` are reported too: they are lazy, so in
 ``map(print, items)`` on its own line ``print`` is never called. Shifts, bitwise
@@ -328,6 +328,8 @@ effects, and so is an operation, a generator expression, a lambda with defaults 
 function call directly in a ``try`` or ``with`` block, where it may be run only to see
 it raise. The same goes for a tuple, list, set or dict there, such as
 ``os.fork, os.waitpid``, unless it contains a call or a comparison, or only constants.
+Boolean operations are only reported if they combine names, constants and comparisons:
+``debug and obj.attr`` may stand for an ``if`` that runs a property getter.
 Note that dangling commas will cause things to be interpreted as useless tuples.
 For example, in the statement ``print(".."),`` is the same as ``(print(".."),)``
 which is an unassigned tuple. Simply remove the comma to clear the error.
@@ -685,6 +687,9 @@ or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
 ``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
+A function that the class body wraps with ``name = classmethod(name)`` or
+``name = staticmethod(name)`` is checked like one with the decorator, unless
+the body may keep the plain function too, as ``alias = name`` does.
 
 .. _B903:
 
@@ -901,11 +906,17 @@ UNRELEASED
 
 * B909: also check loops over ``filter(function, x)`` and ``map(function, x)`` for
   mutations of ``x``, as in ``for item in filter(is_old, items): items.remove(item)``.
+* B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the
+  dictionary or its views.
+* B018: report useless boolean operations used as statements, such as
+  ``a == b and c == d``.
 * B050: detect repeated generic types with a union in a type argument,
   as in ``list[int | None] | list[int | None]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in
   ``import findpython`` and ``if findpython.find("python"):``.
 * B019: also skip enums that inherit from another enum class of the same module.
+* B040: count an assignment expression such as ``(error := e)`` as using the
+  exception, like ``error = e``.
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
@@ -918,6 +929,16 @@ UNRELEASED
   still reported, as in ``zip(*rows)``.
 * B023: don't report a lambda that is assigned to a name and only called in the same
   iteration.
+* B902: don't report the ``cls`` argument of a method that the class body turns
+  into a class method with ``name = classmethod(name)``, as in Django's
+  ``QuerySet.as_manager``. ``name = staticmethod(name)`` is handled like the
+  decorator too.
+* B008: accept the built-in immutable calls through an import alias too, as in
+  ``import re as _re`` with ``_re.compile(...)`` or
+  ``from operator import itemgetter as ig`` with ``ig(1)``. Aliases were only
+  resolved for ``extend-immutable-calls``.
+* B006: treat ``bytearray()`` as a mutable default. It was reported as B008 in a
+  function and not at all in a lambda or a ``typing.NamedTuple`` field.
 
 26.12.30
 ~~~~~~~~
