@@ -1221,6 +1221,17 @@ def functions_passed_to_a_call_that_can_keep_them(rows, saved):
 
         saved.append(list(map(returns_a_map, order)))
 
+        # either definition may be the one that is passed
+        def defined_twice(item):
+            return order.index(item)  # B023: 19, "order"
+
+        print(list(map(defined_twice, order)))
+
+        def defined_twice(item):
+            return map(lambda x: x in order, item)  # B023: 38, "order"
+
+        saved.append(list(map(defined_twice, order)))
+
     def shadowed(sorted):
         for order in rows:
 

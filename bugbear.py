@@ -3362,6 +3362,7 @@ class BugBearVisitor(ast.NodeVisitor):
                     self._is_call_within_the_iteration(
                         reference,
                         definition,
+                        definitions,
                         loop_node,
                         parents,
                         called_names,
@@ -3433,13 +3434,14 @@ class BugBearVisitor(ast.NodeVisitor):
     def _is_passed_to_a_caller(
         self,
         reference: ast.Name,
-        definition: ast.FunctionDef | ast.Lambda,
+        definitions: list[ast.FunctionDef | ast.Lambda],
         parents: dict[int, ast.AST],
     ) -> bool:
         """Is this function passed to a call that is done with it on return?
 
         `map()`, `filter()` and `reduce()` also hand on what the function returns,
-        so it can't be one that makes another function or a lazy iterator.
+        so it can't be one that makes another function or a lazy iterator. That goes
+        for all `definitions` of the name, as any of them may be the one passed.
         """
         call = parents[id(reference)]
         if isinstance(call, ast.keyword):
@@ -3470,6 +3472,7 @@ class BugBearVisitor(ast.NodeVisitor):
         if position != 0 or any(
             isinstance(node, (*FUNCTION_NODES, ast.GeneratorExp))
             or (isinstance(node, ast.Call) and any(self._names_looked_up_later(node)))
+            for definition in definitions
             for statement in ast.iter_child_nodes(definition)
             for node in ast.walk(statement)
         ):
@@ -3507,6 +3510,7 @@ class BugBearVisitor(ast.NodeVisitor):
         self,
         reference: ast.Name,
         definition: ast.FunctionDef | ast.Lambda,
+        definitions: list[ast.FunctionDef | ast.Lambda],
         loop_node: ast.AST,
         parents: dict[int, ast.AST],
         called_names: set[int],
@@ -3518,7 +3522,7 @@ class BugBearVisitor(ast.NodeVisitor):
         if not isinstance(reference.ctx, ast.Load):
             return False
         if id(reference) not in called_names and not self._is_passed_to_a_caller(
-            reference, definition, parents
+            reference, definitions, parents
         ):
             return False
         # a call placed above the `def` invokes the binding the previous
