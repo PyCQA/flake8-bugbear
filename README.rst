@@ -33,6 +33,21 @@ are very opinionated and do not have a PEP or standard behind them. Due to
 believed that a plugin was the best route. This has resulted in better development
 velocity for contributors and adaptive deployment for ``flake8`` users.
 
+Scope
+-----
+
+``flake8-bugbear`` checks for likely bugs and design problems in Python code and the
+Python standard library.  Checks that are specific to third-party libraries (for
+example, library-specific API misuse) are out of scope for this plugin, even when the
+library is popular.  Such checks are a better fit for a dedicated flake8 plugin for
+that library, or for a security-focused tool such as `Bandit
+<https://github.com/PyCQA/bandit>`_ when the issue is security-related.
+
+Existing pytest support is an exception; we don't plan to add other libraries.
+
+If you are unsure whether a proposed check fits ``flake8-bugbear``, please open an
+issue describing the bug pattern before starting a PR.
+
 Installation
 ------------
 
@@ -904,6 +919,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* Document project scope: third-party-library-specific checks are out of scope for
+  ``flake8-bugbear``; propose them in a dedicated plugin instead (#414).
 * B018, B031 and other checks that look up builtins: recognize module-level
   rebindings inside compound statements (``if``, ``for``, ``with``, ``match``,
   walrus expressions, and class/function headers) (#874).
@@ -949,6 +966,8 @@ UNRELEASED
   function and not at all in a lambda or a ``typing.NamedTuple`` field.
 * B006, B008, B039: look through type arguments, so ``list[int]()`` as a default is
   B006 like ``list()``, and ``frozenset[str]()`` is allowed like ``frozenset()``.
+* B912: report ``map(function, *iterables)`` without ``strict=`` because the
+  unpacked arguments can contain multiple iterables of different lengths.
 
 26.12.30
 ~~~~~~~~
