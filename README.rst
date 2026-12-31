@@ -904,6 +904,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B023: don't report a function defined in a loop that is only passed to a call that
+  is done with it on return, such as ``sorted(rows, key=by_order)``,
+  ``re.sub(pattern, replace, text)`` or ``list(map(convert, rows))``, as for a lambda.
 * B909: also check loops over ``filter(function, x)`` and ``map(function, x)`` for
   mutations of ``x``, as in ``for item in filter(is_old, items): items.remove(item)``.
 * B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the
