@@ -921,6 +921,9 @@ UNRELEASED
 
 * Document project scope: third-party-library-specific checks are out of scope for
   ``flake8-bugbear``; propose them in a dedicated plugin instead (#414).
+* B018, B031 and other checks that look up builtins: recognize module-level
+  rebindings inside compound statements (``if``, ``for``, ``with``, ``match``,
+  walrus expressions, and class/function headers) (#874).
 * B023: don't report a function defined in a loop that is only passed to a call that
   is done with it on return, such as ``sorted(rows, key=by_order)``,
   ``re.sub(pattern, replace, text)`` or ``list(map(convert, rows))``, as for a lambda.
