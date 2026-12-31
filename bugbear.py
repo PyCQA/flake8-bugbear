@@ -2281,7 +2281,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_Import(self, node: ast.Import) -> None:
         self.check_for_b005(node)
-        if self.b008_b039_extend_immutable_calls and self._b008_in_module_scope():
+        if self._b008_in_module_scope():
             for name in node.names:
                 bound_name = name.asname or name.name.partition(".")[0]
                 qualified_name = name.name if name.asname else bound_name
@@ -2298,7 +2298,7 @@ class BugBearVisitor(ast.NodeVisitor):
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         self.check_for_b005(node)
-        if self.b008_b039_extend_immutable_calls and self._b008_in_module_scope():
+        if self._b008_in_module_scope():
             for name in node.names:
                 if name.name == "*":
                     self._b008_shadow_imports(self._b008_imports)
@@ -2401,8 +2401,6 @@ class BugBearVisitor(ast.NodeVisitor):
             imported_names = None
         else:
             imported_names = self._b008_function_imports()
-        if not self.b008_b039_extend_immutable_calls:
-            imported_names = None
         visitor = FunctionDefDefaultsVisitor(
             error_codes["B006"],
             error_codes["B008"],
@@ -6840,6 +6838,11 @@ class FunctionDefDefaultsVisitor(ast.NodeVisitor):
             if separator:
                 resolved_call_path = f"{resolved_call_path}.{tail}"
             extended_call_paths = {call_path, resolved_call_path}
+            # A module named ``tuple`` is not the builtin function. Match only
+            # qualified entries of the built-in list against resolved imports.
+            if "." in resolved_call_path and resolved_call_path in B008_IMMUTABLE_CALLS:
+                self.generic_visit(node)
+                return
 
         if extended_call_paths & self.b008_b039_extend_immutable_calls:
             self.generic_visit(node)
