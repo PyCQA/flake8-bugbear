@@ -12,3 +12,4 @@ itertools.batched(itertools.repeat(1, 5), 2)  # B911: 0
 itertools.batched(iterable=repeat(1, times=5), n=2)  # B911: 0
 batched(range(3), n=count())  # B911: 0
 batched(*count())  # B911: 0
+batched(repeat(*args), 2)  # B911: 0

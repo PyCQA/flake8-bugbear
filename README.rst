@@ -752,7 +752,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)``, ``itertools.filterfalse(function, x)`` and ``map(function, x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)``, ``itertools.filterfalse(function, x)`` and ``map(function, x)`` are checked against ``x``, and loops over ``zip(x, y)`` against both ``x`` and ``y``.
 
 .. _B910:
 
@@ -921,6 +921,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
+  ``for old, new in zip(items, others): items.remove(old)``.
 * B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
   ``ChainMap.fromkeys()``, and flag ``ChainMap()`` as a shared value.
 * B046: detect shared mutable values in ``dict.fromkeys()`` when the mapping
@@ -954,6 +956,8 @@ UNRELEASED
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
+* B047: recognize built-in exceptions imported under an alias when checking
+  for unreachable handlers.
 * B018, B031 and other checks that look up builtins: use the binding in effect at
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
@@ -981,8 +985,12 @@ UNRELEASED
   unpacked arguments can contain multiple iterables of different lengths.
 * B911: don't report ``itertools.batched()`` with an infinite iterator such as
   ``itertools.count()``, whose batches are all complete.
+* B905, B911, B912: don't take ``itertools.repeat(*args)`` for an infinite iterator,
+  since the unpacked arguments may include ``times``.
 * B024, B027: recognize abstract members that are assigned in the class body, such as
-  ``name = abc.abstractproperty()`` or ``name = property(abstractmethod(function))``.
+  ``name = abc.abstractproperty()``, ``name = property(abstractmethod(function))`` or
+  ``name = functools.partialmethod(abstractmethod(function))``, also when several are
+  assigned at once, as in ``a, b = abc.abstractproperty(), abc.abstractproperty()``.
 
 26.12.30
 ~~~~~~~~

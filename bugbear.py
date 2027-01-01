@@ -3717,17 +3717,36 @@ class BugBearVisitor(ast.NodeVisitor):
 
         def is_abstract_value(expr: ast.expr | None) -> bool:
             # `abc.abstractproperty()`, `abstractmethod(function)`, or one of them
-            # in a descriptor: `property(abstractmethod(function))`
+            # in a descriptor: `property(abstractmethod(function))` or
+            # `functools.partialmethod(abstractmethod(function), argument)`
             if not isinstance(expr, ast.Call):
                 return False
             if self._call_from_module(expr.func, "abc", ABC_ABSTRACT_DECORATORS):
                 return True
+            if self._call_from_module(expr.func, "functools", {"partialmethod"}):
+                return bool(expr.args) and is_abstract_value(expr.args[0])
             if not self._call_from_module(
                 expr.func, "builtins", B049_DESCRIPTORS, unbound=True
             ):
                 return False
             arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
             return any(map(is_abstract_value, arguments))
+
+        def names_assigned_abstract(
+            assignment: ast.Assign | ast.AnnAssign,
+        ) -> Iterator[str]:
+            if assignment.value is None:
+                return
+            targets = (
+                assignment.targets
+                if isinstance(assignment, ast.Assign)
+                else [assignment.target]
+            )
+            for target in targets:
+                for name in names_from_assignments(target):
+                    values = _values_bound_to(name, target, assignment.value)
+                    if any(map(is_abstract_value, values)):
+                        yield name
 
         def is_overload(expr: ast.expr) -> bool:
             return (isinstance(expr, ast.Name) and expr.id == "overload") or (
@@ -3783,11 +3802,10 @@ class BugBearVisitor(ast.NodeVisitor):
                 # but abstract methods can also be defined in an `if` or `try`,
                 # or assigned as in `name = abc.abstractproperty()`
                 for child in children_in_scope(stmt):
-                    if isinstance(
-                        child, (ast.Assign, ast.AnnAssign)
-                    ) and is_abstract_value(child.value):
-                        has_abstract_method = True
-                        abstract_names.update(_module_bound_names(child))
+                    if isinstance(child, (ast.Assign, ast.AnnAssign)):
+                        assigned_names = set(names_assigned_abstract(child))
+                        has_abstract_method |= bool(assigned_names)
+                        abstract_names |= assigned_names
                     elif isinstance(
                         child, (ast.FunctionDef, ast.AsyncFunctionDef)
                     ) and any(map(is_abstract_decorator, child.decorator_list)):
@@ -5173,7 +5191,12 @@ class BugBearVisitor(ast.NodeVisitor):
 
             current = []
             for name in names:
-                exc = getattr(builtins, name, None)
+                builtin_name = (
+                    self._imported_name("builtins", name)
+                    if handler.type is not None
+                    else name
+                )
+                exc = getattr(builtins, builtin_name, None)
                 if not (
                     isinstance(exc, type) and _typesafe_issubclass(exc, BaseException)
                 ):
@@ -5181,8 +5204,10 @@ class BugBearVisitor(ast.NodeVisitor):
                 # The module's own class or import of the same name, as in
                 # `from mylib import TimeoutError`, is not the builtin.
                 if handler.type is not None and (
-                    not self._bare_name_is_from("builtins", name, module_level=True)
-                    or self._is_locally_shadowed("builtins", name, name)
+                    not self._bare_name_is_from(
+                        "builtins", builtin_name, module_level=True, local=name
+                    )
+                    or self._is_locally_shadowed("builtins", builtin_name, name)
                 ):
                     continue
                 for caught_name, caught_exc in caught:
@@ -5213,8 +5238,12 @@ class BugBearVisitor(ast.NodeVisitor):
         if name in {"cycle", "count"}:
             return True
         elif name == "repeat":
-            if len(node.args) == 1 and len(node.keywords) == 0:
-                # itertools.repeat(iterable)
+            if (
+                len(node.args) == 1
+                and not isinstance(node.args[0], ast.Starred)
+                and not node.keywords
+            ):
+                # itertools.repeat(iterable), an unpacked argument may include times
                 return True
             if (
                 not node.args
@@ -6121,14 +6150,34 @@ class BugBearVisitor(ast.NodeVisitor):
         return iterable, enumerated
 
     def check_for_b909(self, node: ast.For) -> None:
-        iterable, enumerated = self._b909_unwrap(node.iter)
+        for mutation in self._b909_mutations(node, node.iter):
+            self.add_error("B909", mutation)
+
+    def _b909_mutations(
+        self, node: ast.For, expr: ast.expr, zipped: bool = False
+    ) -> dict[ast.stmt | ast.Call, None]:
+        """Find mutations of what `expr`, the loop's iterable or a part of it, reads."""
+        iterable, enumerated = self._b909_unwrap(expr)
+        if (
+            isinstance(iterable, ast.Call)
+            and isinstance(iterable.func, ast.Name)
+            and iterable.func.id == "zip"
+            and self._b909_is_builtin(iterable.func)
+        ):
+            # zip() reads each of its arguments while the loop runs
+            mutations: dict[ast.stmt | ast.Call, None] = {}
+            for arg in iterable.args:
+                mutations |= self._b909_mutations(node, arg, zipped=True)
+            return mutations
+        # As with enumerate(), the loop target of zip() isn't an item of `iterable`.
+        enumerated |= zipped
         # Removing or appending items is safe in a loop over `reversed(some_list)`,
         # so only report what must be a dictionary there.
         maybe_reversed_list = any(
             isinstance(call, ast.Call)
             and isinstance(call.func, ast.Name)
             and call.func.id == "reversed"
-            for call in ast.walk(node.iter)
+            for call in ast.walk(expr)
         )
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = None if enumerated else node.target
@@ -6153,11 +6202,11 @@ class BugBearVisitor(ast.NodeVisitor):
             maybe_reversed_list = False
 
         if not isinstance(iterable, (ast.Name, ast.Attribute)):
-            return
+            return {}
 
         name = _to_name_str(iterable)
         if name is None:
-            return
+            return {}
 
         key = _to_name_str(target)
         # `x[index] = ...` with the index of `enumerate(x)` replaces an item
@@ -6178,7 +6227,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and (name == bound_name or name.startswith(f"{bound_name}."))
             for bound_name in bound_names
         ):
-            return
+            return {}
 
         # a key that the body rebinds is no longer known to be in the iterable
         if isinstance(target, ast.Name) and any(
@@ -6201,9 +6250,11 @@ class BugBearVisitor(ast.NodeVisitor):
             compare_key=isinstance(target, ast.Name),
         )
         checker.visit(node.body)
-        for mutation in checker.mutations | checker._live:
-            if not maybe_reversed_list or _removes_key(mutation, key):
-                self.add_error("B909", mutation)
+        return {
+            mutation: None
+            for mutation in checker.mutations | checker._live
+            if not maybe_reversed_list or _removes_key(mutation, key)
+        }
 
     def check_for_b910(self, node: ast.Call) -> None:
         if (
