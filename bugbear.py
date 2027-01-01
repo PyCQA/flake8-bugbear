@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from functools import lru_cache
 from keyword import iskeyword
-from typing import Any, NamedTuple, Protocol, Self, cast
+from typing import Any, Literal, NamedTuple, Protocol, Self, cast
 
 import pycodestyle  # type: ignore
 from attrs import define, field
@@ -5818,7 +5818,7 @@ class BugBearVisitor(ast.NodeVisitor):
             }
         return id(node) in self._b050_annotation_nodes
 
-    def _is_b050_union(self, node: ast.expr) -> bool:
+    def _is_b050_union(self, node: ast.expr, *, type_arg: bool = False) -> bool:
         if not isinstance(node, ast.Subscript):
             return False
         # Cheap pre-check: only ``Union[...]`` / ``typing.Union[...]`` (or an
@@ -5827,10 +5827,19 @@ class BugBearVisitor(ast.NodeVisitor):
             return False
         return any(
             self._call_from_module(node.value, module, {"Union"})
+            # Don't equate a shadowed module's Union with a | expression.
+            and not (
+                type_arg
+                and isinstance(node.value, ast.Attribute)
+                and isinstance(node.value.value, ast.Name)
+                and self._is_rebound(node.value.value.id, module)
+            )
             for module in ("typing", "typing_extensions")
         )
 
-    def _b050_members(self, node: ast.expr) -> list[ast.expr]:
+    def _b050_members(
+        self, node: ast.expr, *, type_arg: bool = False
+    ) -> list[ast.expr]:
         """Flatten a union into its members.
 
         ``X | Y`` chains and nested ``Union[...]`` are expanded, so a
@@ -5839,19 +5848,42 @@ class BugBearVisitor(ast.NodeVisitor):
         ``Optional`` is left to other linters for now.
         """
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            self._b050_processed.add(id(node))
-            return self._b050_members(node.left) + self._b050_members(node.right)
-        if self._is_b050_union(node):
+            elts = [node.left, node.right]
+        elif self._is_b050_union(node, type_arg=type_arg):
             assert isinstance(node, ast.Subscript)
-            self._b050_processed.add(id(node))
             elts = (
                 node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
             )
-            return [member for elt in elts for member in self._b050_members(elt)]
-        return [node]
+        else:
+            return [node]
+        if not type_arg:
+            self._b050_processed.add(id(node))
+        return [
+            member
+            for elt in elts
+            for member in self._b050_members(elt, type_arg=type_arg)
+        ]
+
+    def _b050_slice_key(
+        self, node: ast.Subscript, *, in_value: bool
+    ) -> tuple[Any, ...] | None:
+        # A | B in a Literal or in Annotated metadata can be order-sensitive.
+        if in_value:
+            return self._b050_member_key(node.slice, position="value")
+        for module in ("typing", "typing_extensions"):
+            kind = self._call_from_module(node.value, module, {"Annotated", "Literal"})
+            if kind == "Literal":
+                return self._b050_member_key(node.slice, position="value")
+            if kind == "Annotated" and isinstance(node.slice, ast.Tuple):
+                keys = tuple(
+                    self._b050_member_key(arg, position="type" if i == 0 else "value")
+                    for i, arg in enumerate(node.slice.elts)
+                )
+                return None if None in keys else ("Tuple", keys)
+        return self._b050_member_key(node.slice, position="type")
 
     def _b050_member_key(
-        self, node: ast.expr, *, in_subscript: bool = False
+        self, node: ast.expr, *, position: Literal["member", "type", "value"] = "member"
     ) -> tuple[Any, ...] | None:
         """A hashable key for a union member, or ``None`` to skip it.
 
@@ -5865,29 +5897,36 @@ class BugBearVisitor(ast.NodeVisitor):
         if isinstance(node, ast.Name):
             return ("name", node.id)
         if isinstance(node, ast.Attribute):
-            base = self._b050_member_key(node.value, in_subscript=in_subscript)
+            base = self._b050_member_key(node.value, position=position)
             return ("attribute", base, node.attr) if base is not None else None
+        if position == "type" and (
+            self._is_b050_union(node, type_arg=True)
+            or (isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr))
+        ):
+            # Comparing type arguments must not suppress the separate check for
+            # duplicate members when we visit the inner union.
+            members = frozenset(
+                self._b050_member_key(member, position="type")
+                for member in self._b050_members(node, type_arg=True)
+            )
+            return None if None in members else ("union", members)
         if isinstance(node, ast.Subscript):
-            value = self._b050_member_key(node.value, in_subscript=in_subscript)
-            slice_key = self._b050_member_key(node.slice, in_subscript=True)
+            value = self._b050_member_key(node.value, position=position)
+            slice_key = self._b050_slice_key(node, in_value=position == "value")
             if value is None or slice_key is None:
                 return None
             return ("subscript", value, slice_key)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            # Keep a union in a type argument inside its enclosing generic.
-            left = self._b050_member_key(node.left, in_subscript=in_subscript)
-            right = self._b050_member_key(node.right, in_subscript=in_subscript)
-            return None if left is None or right is None else ("union", left, right)
+            left = self._b050_member_key(node.left, position=position)
+            right = self._b050_member_key(node.right, position=position)
+            return None if left is None or right is None else ("or", left, right)
         if isinstance(node, (ast.Tuple, ast.List)):
             keys = tuple(
-                self._b050_member_key(elt, in_subscript=in_subscript)
-                for elt in node.elts
+                self._b050_member_key(elt, position=position) for elt in node.elts
             )
-            if any(key is None for key in keys):
-                return None
-            return (type(node).__name__, keys)
+            return None if None in keys else (type(node).__name__, keys)
         if isinstance(node, ast.Constant):
-            if isinstance(node.value, str) and not in_subscript:
+            if isinstance(node.value, str) and position == "member":
                 return None
             return ("constant", type(node.value).__name__, node.value)
         if (

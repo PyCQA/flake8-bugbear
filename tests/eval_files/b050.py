@@ -76,3 +76,31 @@ y: Union[
 ]
 z: list[int | None] | list[str | None]
 with_call: list[make_type() | int] | list[make_type() | int]
+
+# Type argument unions compare by their members, regardless of order or syntax.
+a1: list[int | None] | list[None | int]  # B050: 23, "list[None | int]"
+a2: list[Union[int, None]] | list[int | None]  # B050: 29, "list[int | None]"
+a3: Union[
+    Callable[[int | str | bytes], bool],
+    Callable[[U[bytes, str | int]], bool],  # B050: 4, "Callable[[U[bytes, str | int]], bool]"
+]
+# Comparing an outer member must not suppress the inner duplicate.
+a4: list[int | int] | str  # B050: 15, "int"
+
+a5: Union[
+    Annotated[int | str, "tag"],
+    Annotated[str | int, "tag"],  # B050: 4, "Annotated[str | int, 'tag']"
+]
+
+different: tuple[int | bytes, str] | tuple[str, bytes | int]
+metadata: Annotated[int, a | b] | Annotated[int, b | a]
+values: Literal[a | b] | Literal[b | a]
+calls: list[make_type() | int] | list[int | make_type()]
+
+
+def shadowed_inner(Union):
+    example: list[Union[str, int]] | list[int | str]
+
+
+def shadowed_typing_module(typing):
+    example: list[typing.Union[int, str]] | list[str | int]

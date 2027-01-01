@@ -666,8 +666,10 @@ repeated member is almost always a
 typo or a bad copy-paste, and the duplicate is replaced with a single type at runtime.
 Nested unions are flattened, so
 ``Union[int, Union[int, str]]`` and ``Union[int, str] | int`` are reported too. Members
-are compared structurally, including subscripts such as ``list[int]``; calls are skipped,
-since repeating one may have side effects, and string annotations are not checked.
+are compared structurally, including subscripts such as ``list[int]``. Inside a type
+argument, the order and spelling of a union do not matter, so
+``list[Union[int, str]] | list[str | int]`` is reported. Calls are skipped, since
+repeating one may have side effects, and string annotations are not checked.
 ``Optional[X]`` is not expanded into ``X | None``, so ``Optional[int] | int`` is not
 reported.
 
@@ -971,7 +973,8 @@ UNRELEASED
 * B018: report useless boolean operations used as statements, such as
   ``a == b and c == d``.
 * B050: detect repeated generic types with a union in a type argument,
-  as in ``list[int | None] | list[int | None]``.
+  including unions written in a different order or with different syntax, as in
+  ``list[int | None] | list[Union[None, int]]``.
 * B048: don't report calls to the ``find()`` function of an imported module, as in
   ``import findpython`` and ``if findpython.find("python"):``.
 * B019: also skip enums that inherit from another enum class of the same module.
