@@ -27,3 +27,7 @@ def shadowed(raises):
 
 def shadowed_module(pt):
     pt.raises(Exception, int, "x")
+    with pt.raises(Exception):
+        pass
+    with expect_error(Exception):  # B017: 4
+        pass

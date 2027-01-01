@@ -2864,6 +2864,28 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             self.add_error("B016", node)
 
+    def _b017_catches_broad_exception(self, expected: ast.expr) -> bool:
+        return any(
+            isinstance(exc, ast.Name)
+            and exc.id in {"Exception", "BaseException"}
+            and not self._is_locally_shadowed(
+                "builtins",
+                exc.id,
+                exc.id,
+                shadowed=not self._bare_name_is_from(
+                    "builtins", exc.id, module_level=True
+                ),
+            )
+            for exc in _flatten_excepthandler(expected)
+        )
+
+    def _b017_is_pytest_raises(self, func: ast.expr) -> bool:
+        return self._call_from_module(func, "pytest", {"raises"}) is not None and not (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and self._is_rebound(func.value.id, "pytest")
+        )
+
     def check_for_b017(self, node: ast.With) -> None:
         """Checks for use of the evil syntax 'with assertRaises(Exception):'
         or 'with pytest.raises(Exception)'.
@@ -2887,9 +2909,8 @@ class BugBearVisitor(ast.NodeVisitor):
                     if kw.arg == "expected_exception"
                 ),
             ]
-            if len(expected) != 1 or not any(
-                isinstance(exc, ast.Name) and exc.id in {"Exception", "BaseException"}
-                for exc in _flatten_excepthandler(expected[0])
+            if len(expected) != 1 or not self._b017_catches_broad_exception(
+                expected[0]
             ):
                 continue
 
@@ -2898,8 +2919,7 @@ class BugBearVisitor(ast.NodeVisitor):
                 self.add_error("B017", node)
                 return
 
-            is_pytest_raises = self._call_from_module(func, "pytest", {"raises"})
-            if is_pytest_raises and not any(
+            if self._b017_is_pytest_raises(func) and not any(
                 kw.arg in {"match", "check"}
                 and not (
                     isinstance(kw.value, ast.Constant) and kw.value.value in (None, "")
@@ -2923,23 +2943,14 @@ class BugBearVisitor(ast.NodeVisitor):
             len(node.args) < 2
             or not isinstance(self.node_stack[-2], ast.Expr)
             or any(isinstance(arg, ast.Starred) for arg in node.args[:2])
-            or not any(
-                isinstance(exc, ast.Name)
-                and exc.id in {"Exception", "BaseException"}
-                and not self._is_rebound(exc.id, "builtins")
-                for exc in _flatten_excepthandler(node.args[0])
-            )
+            or not self._b017_catches_broad_exception(node.args[0])
         ):
             return
 
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "assertRaises":
             self.add_error("B017", node)
-        elif self._call_from_module(func, "pytest", {"raises"}) and not (
-            isinstance(func, ast.Attribute)
-            and isinstance(func.value, ast.Name)
-            and self._is_rebound(func.value.id, "pytest")
-        ):
+        elif self._b017_is_pytest_raises(func):
             self.add_error("B017", node)
 
     def _is_rebound(self, name: str, module: str) -> bool:
