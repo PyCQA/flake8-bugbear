@@ -13,7 +13,7 @@ import tokenize
 import unicodedata
 import warnings
 from argparse import Namespace
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from functools import lru_cache
@@ -302,10 +302,14 @@ class BugBearChecker:
         )
         try:
             visitor.visit(self.tree)
+            loop_variable_errors = []
+            if isinstance(self.tree, ast.Module) and self.should_warn("B918"):
+                loop_variable_errors = _b918_errors(self.tree)
         except RecursionError as exc:
             raise PluginExecutionFailed(self.filename, self.name, exc) from exc
         for e in itertools.chain(
             visitor.errors,
+            loop_variable_errors,
             self.gen_line_based_checks(),
             self.gen_token_based_checks(),
         ):
@@ -406,7 +410,7 @@ class BugBearChecker:
         concatenation. It is only run when the check is selected."""
         if self.lines is None:
             return
-        # `should_warn` reads `options.select`, so skip options that don't have it
+        # Partial options for other checks leave B914 disabled.
         if self.options is not None and not hasattr(self.options, "select"):
             return
         if not self.should_warn("B914"):
@@ -492,8 +496,9 @@ class BugBearChecker:
             )
             return True
 
+        select = getattr(self.options, "select", None)
         for i in range(2, len(code) + 1):
-            if self.options.select and code[:i] in self.options.select:
+            if select and code[:i] in select:
                 return True
 
             # flake8 >=4.0: Also check for codes in extend_select
@@ -508,7 +513,7 @@ class BugBearChecker:
             "Optional warning %s not present in selected warnings: %r. Not "
             "firing it at all.",
             code,
-            self.options.select,
+            select,
         )
         return False
 
@@ -2590,10 +2595,8 @@ class BugBearVisitor(ast.NodeVisitor):
         ):
             return
         # ContextVar only takes one kw currently, but better safe than sorry
-        for kw in node.keywords:
-            if kw.arg == "default":
-                break
-        else:
+        default = next((kw.value for kw in node.keywords if kw.arg == "default"), None)
+        if default is None:
             return
 
         visitor = FunctionDefDefaultsVisitor(
@@ -2601,7 +2604,7 @@ class BugBearVisitor(ast.NodeVisitor):
             error_codes["B039"],
             self.b008_b039_extend_immutable_calls,
         )
-        visitor.visit(kw.value)
+        visitor.visit(default)
         self._b006_checked_lambdas.update(visitor.lambda_ids)
         self.errors.extend(visitor.errors)
 
@@ -7024,6 +7027,284 @@ def _definition_expressions(
     return expressions
 
 
+def _b918_errors(tree: ast.Module) -> list[error]:
+    eager_annotations = sys.version_info < (3, 14) and not any(
+        isinstance(stmt, ast.ImportFrom)
+        and stmt.level == 0
+        and stmt.module == "__future__"
+        and any(alias.name == "annotations" for alias in stmt.names)
+        for stmt in tree.body
+    )
+    scopes = [_B918Scope(tree, eager_annotations)]
+    index = 0
+    while index < len(scopes):
+        scope = scopes[index]
+        index += 1
+        scope.visit_statements(scope.node.body)
+        scopes.extend(scope.children)
+        for name in scope.nonlocals:
+            owner = scope.parent
+            while owner is not None:
+                if isinstance(owner.node, FUNCTION_NODES):
+                    if name in owner.globals:
+                        break
+                    if name not in owner.nonlocals and (
+                        name in owner.bound or name in owner.loop_targets
+                    ):
+                        owner.excluded.add(name)
+                        break
+                owner = owner.parent
+        scopes[0].excluded.update(scope.globals)
+
+    return [
+        error_codes["B918"](node.lineno, node.col_offset, vars=(node.id,))
+        for scope in scopes
+        for name, node in scope.reads
+        if name not in scope.bound and name not in scope.excluded
+    ]
+
+
+class _B918Scope(ast.NodeVisitor):
+    def __init__(
+        self,
+        node: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+        eager_annotations: bool,
+        parent: _B918Scope | None = None,
+    ) -> None:
+        self.node = node
+        self.eager_annotations = eager_annotations
+        self.parent = parent
+        self.class_name: str = parent.class_name if parent is not None else ""
+        if isinstance(node, ast.ClassDef):
+            self.class_name = node.name.lstrip("_")
+        self.children: list[_B918Scope] = []
+        self.bound: set[str] = set()
+        self.globals: set[str] = set()
+        self.nonlocals: set[str] = set()
+        self.excluded: set[str] = set()
+        self.loop_targets: set[str] = set()
+        self.completed: set[str] = set()
+        self.branch_additions: set[str] | None = None
+        self.active_targets: Counter[str] = Counter()
+        self.comprehension_depth = 0
+        self.reads: list[tuple[str, ast.Name]] = []
+        self.bound.update(
+            self.name(param.name) for param in getattr(node, "type_params", ())
+        )
+        if isinstance(node, FUNCTION_NODES):
+            self.bound.update(map(self.name, _function_arg_names(node.args)))
+
+    def name(self, name: str) -> str:
+        if self.class_name and name.startswith("__") and not name.endswith("__"):
+            return f"_{self.class_name}{name}"
+        return name
+
+    def visit_statements(self, statements: Iterable[ast.AST]) -> None:
+        for statement in statements:
+            self.visit(statement)
+
+    def finish_loops(self, names: set[str]) -> None:
+        if self.branch_additions is not None:
+            self.branch_additions.update(names - self.completed)
+        self.completed.update(names)
+
+    def visit_branches(self, branches: Sequence[Sequence[ast.AST]]) -> None:
+        # Keep the incoming state shared. Only names added by a branch need
+        # rolling back before visiting its siblings and merging at the join.
+        parent_additions = self.branch_additions
+        merged: set[str] = set()
+        for branch in branches[:-1]:
+            self.branch_additions = set()
+            self.visit_statements(branch)
+            merged.update(self.branch_additions)
+            self.completed.difference_update(self.branch_additions)
+        self.branch_additions = parent_additions
+        self.visit_statements(branches[-1])
+        self.finish_loops(merged)
+
+    def visit_If(self, node: ast.If) -> None:
+        parent_additions = self.branch_additions
+        merged: set[str] = set()
+        while True:
+            self.visit(node.test)
+            if not node.orelse:
+                final_branch = node.body
+                break
+
+            # The next test runs only when this body was skipped.
+            self.branch_additions = set()
+            self.visit_statements(node.body)
+            merged.update(self.branch_additions)
+            self.completed.difference_update(self.branch_additions)
+            if len(node.orelse) == 1 and isinstance(next_if := node.orelse[0], ast.If):
+                node = next_if
+            else:
+                final_branch = node.orelse
+                break
+
+        self.branch_additions = parent_additions
+        self.visit_statements(final_branch)
+        self.finish_loops(merged)
+
+    def visit_Match(self, node: ast.Match) -> None:
+        self.visit(node.subject)
+        self.visit_branches([(case,) for case in node.cases])
+
+    def visit_Try(self, node: ast.Try) -> None:
+        self.visit_statements(node.body)
+        self.visit_branches([*((handler,) for handler in node.handlers), node.orelse])
+        self.visit_statements(node.finalbody)
+
+    def visit_TryStar(self, node: ast.TryStar) -> None:
+        self.visit_statements(node.body)
+        # Several except* handlers can run, but the else is exclusive with them.
+        self.visit_branches((node.handlers, node.orelse))
+        self.visit_statements(node.finalbody)
+
+    def visit_For(self, node: ast.For | ast.AsyncFor) -> None:
+        self.visit(node.iter)
+        names = {self.name(name) for name in names_from_assignments(node.target)}
+        self.loop_targets.update(names)
+        self.active_targets.update(names)
+        self.visit_target(node.target)
+        self.visit_statements(node.body)
+        self.visit_statements(node.orelse)
+        self.active_targets.subtract(names)
+        self.finish_loops(names)
+
+    visit_AsyncFor = visit_For
+
+    def visit_target(self, target: ast.expr) -> None:
+        # A subscript or attribute target can still read a loop variable.
+        if isinstance(target, (ast.List, ast.Tuple)):
+            for element in target.elts:
+                self.visit_target(element)
+        elif isinstance(target, ast.Starred):
+            self.visit_target(target.value)
+        elif not isinstance(target, ast.Name):
+            self.visit(target)
+
+    def visit_Name(self, node: ast.Name) -> None:  # noqa: B906
+        name = self.name(node.id)
+        if isinstance(node.ctx, ast.Load):
+            if (
+                name in self.completed
+                and not self.active_targets.get(name)
+                and not (
+                    self.comprehension_depth and isinstance(self.node, ast.ClassDef)
+                )
+            ):
+                self.reads.append((name, node))
+        else:
+            self.bound.add(name)
+
+    def visit_Global(self, node: ast.Global) -> None:  # noqa: B906
+        self.globals.update(map(self.name, node.names))
+        self.excluded.update(map(self.name, node.names))
+
+    def visit_Nonlocal(self, node: ast.Nonlocal) -> None:  # noqa: B906
+        self.nonlocals.update(map(self.name, node.names))
+        self.excluded.update(map(self.name, node.names))
+
+    def visit_Import(self, node: ast.Import | ast.ImportFrom) -> None:  # noqa: B906
+        self.bound.update(
+            self.name(alias.asname or alias.name.partition(".")[0])
+            for alias in node.names
+        )
+
+    visit_ImportFrom = visit_Import
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.name:
+            self.bound.add(self.name(node.name))
+        self.generic_visit(node)
+
+    def visit_MatchAs(
+        self, node: ast.MatchAs | ast.MatchStar | ast.MatchMapping
+    ) -> None:
+        if name := _match_capture_name(node):
+            self.bound.add(self.name(name))
+        self.generic_visit(node)
+
+    visit_MatchStar = visit_MatchMapping = visit_MatchAs
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.visit(node.target)
+        if node.value is not None:
+            self.visit(node.value)
+        if self.eager_annotations and not isinstance(self.node, FUNCTION_NODES):
+            self.visit(node.annotation)
+
+    if sys.version_info >= (3, 12):
+
+        def visit_TypeAlias(self, node: ast.TypeAlias) -> None:
+            self.visit(node.name)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.bound.add(self.name(node.name))
+        if self.eager_annotations and not getattr(node, "type_params", ()):
+            self.visit_statements(_definition_expressions(node))
+        else:
+            self.visit_statements(node.decorator_list)
+            self.visit_Lambda(node)
+        self.children.append(_B918Scope(node, self.eager_annotations, self))
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(
+        self, node: ast.Lambda | ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> None:
+        self.visit_statements(node.args.defaults)
+        self.visit_statements(d for d in node.args.kw_defaults if d is not None)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.bound.add(self.name(node.name))
+        self.visit_statements(node.decorator_list)
+        class_name = self.class_name
+        type_params = getattr(node, "type_params", ())
+        names = {param.name for param in type_params}
+        if names:
+            # A generic class header only mangles its own type parameters.
+            self.class_name = node.name.lstrip("_")
+            names.update(self.name(param.name) for param in type_params)
+            self.class_name = ""
+        self.active_targets.update(names)
+        self.visit_statements(node.bases)
+        self.visit_statements(node.keywords)
+        self.active_targets.subtract(names)
+        self.class_name = class_name
+        self.children.append(_B918Scope(node, self.eager_annotations, self))
+
+    def visit_ListComp(
+        self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+    ) -> None:
+        first, *rest = node.generators
+        self.visit(first.iter)
+        names = {
+            self.name(name)
+            for generator in node.generators
+            for name in names_from_assignments(generator.target)
+        }
+        self.active_targets.update(names)
+        self.comprehension_depth += 1
+        self.visit_target(first.target)
+        self.visit_statements(first.ifs)
+        for generator in rest:
+            self.visit(generator.iter)
+            self.visit_target(generator.target)
+            self.visit_statements(generator.ifs)
+        if isinstance(node, ast.DictComp):
+            self.visit(node.key)
+            if node.value is not None:
+                self.visit(node.value)
+        else:
+            self.visit(node.elt)
+        self.comprehension_depth -= 1
+        self.active_targets.subtract(names)
+
+    visit_SetComp = visit_DictComp = visit_GeneratorExp = visit_ListComp
+
+
 def _dotted_targets(target: ast.AST) -> Iterator[tuple[str, ast.Attribute]]:
     """Yield the attribute paths bound by an assignment or loop target."""
     if isinstance(target, (ast.Tuple, ast.List)):
@@ -7907,6 +8188,7 @@ error_codes = {
             "(match the whole string)?"
         )
     ),
+    "B918": Error(message="B918 Loop variable `{}` used after the loop."),
     "B950": Error(message="B950 line too long ({} > {} characters)"),
 }
 
@@ -7928,5 +8210,6 @@ disabled_by_default = [
     "B915",
     "B916",
     "B917",
+    "B918",
     "B950",
 ]
