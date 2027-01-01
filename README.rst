@@ -752,7 +752,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)`` and ``map(function, x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)`` and ``map(function, x)`` are checked against ``x``, and loops over ``zip(x, y)`` against both ``x`` and ``y``.
 
 .. _B910:
 
@@ -921,6 +921,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
+  ``for old, new in zip(items, others): items.remove(old)``.
 * B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
   ``ChainMap.fromkeys()``, and flag ``ChainMap()`` as a shared value.
 * B046: detect shared mutable values in ``dict.fromkeys()`` when the mapping
