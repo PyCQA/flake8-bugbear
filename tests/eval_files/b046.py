@@ -3,8 +3,10 @@ import builtins as bi
 import collections
 import collections as col
 from builtins import dict as D
-from collections import OrderedDict
+from collections import ChainMap, OrderedDict, defaultdict
+from collections import ChainMap as CM
 from collections import OrderedDict as OD
+from collections import defaultdict as DD
 
 keys = ("a", "b")
 
@@ -95,6 +97,25 @@ dict.fromkeys(keys, OD())  # B046: 20
 dict.fromkeys(keys, bi.tuple())
 dict.fromkeys(keys, other.list())
 dict.fromkeys(keys, other.bytearray())
+
+
+# ChainMap can be the shared value or the mapping created by fromkeys.
+dict.fromkeys(keys, ChainMap())  # B046: 20
+dict.fromkeys(keys, CM())  # B046: 20
+ChainMap.fromkeys(keys, [])  # B046: 24
+defaultdict.fromkeys(keys, [])  # B046: 27
+col.defaultdict(list).fromkeys(keys, {})  # B046: 37
+DD[str, list[int]].fromkeys(keys, [])  # B046: 34
+col.ChainMap.fromkeys(keys, ())
+defaultdict.fromkeys(keys, None)
+other.defaultdict.fromkeys(keys, [])
+dict.fromkeys(keys, other.ChainMap())
+
+
+def shadowed_mappings(ChainMap, defaultdict):
+    dict.fromkeys(keys, ChainMap())
+    ChainMap.fromkeys(keys, [])
+    defaultdict.fromkeys(keys, [])
 
 
 # Type arguments do not change how many times the default is constructed.

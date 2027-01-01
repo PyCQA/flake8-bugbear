@@ -921,6 +921,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
+  ``ChainMap.fromkeys()``, and flag ``ChainMap()`` as a shared value.
 * B046: detect shared mutable values in ``dict.fromkeys()`` when the mapping
   or the value constructor has type arguments, as in ``dict.fromkeys(keys, list[int]())``.
 * Document project scope: third-party-library-specific checks are out of scope for

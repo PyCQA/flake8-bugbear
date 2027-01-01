@@ -6006,7 +6006,10 @@ class BugBearVisitor(ast.NodeVisitor):
             receiver = receiver.func
         if isinstance(receiver, ast.Subscript):
             receiver = receiver.value
-        if isinstance(receiver, ast.Name) and receiver.id in {"dict", "OrderedDict"}:
+        mappings = {"ChainMap", "OrderedDict", "defaultdict"}
+        if isinstance(receiver, ast.Name) and (
+            receiver.id == "dict" or receiver.id in mappings
+        ):
             name = receiver.id
             source = "builtins" if name == "dict" else "collections"
             return not self._is_locally_shadowed(
@@ -6017,8 +6020,7 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return (
             self._call_from_module(receiver, "builtins", {"dict"}) is not None
-            or self._call_from_module(receiver, "collections", {"OrderedDict"})
-            is not None
+            or self._call_from_module(receiver, "collections", mappings) is not None
         )
 
     def check_for_b046(self, node: ast.Call) -> None:
@@ -6054,7 +6056,7 @@ class BugBearVisitor(ast.NodeVisitor):
         ) or self._call_from_module(
             func,
             "collections",
-            {"Counter", "OrderedDict", "defaultdict", "deque"},
+            {"ChainMap", "Counter", "OrderedDict", "defaultdict", "deque"},
             unbound=True,
         ):
             self.add_error("B046", value)
