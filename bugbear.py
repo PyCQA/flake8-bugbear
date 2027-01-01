@@ -5970,6 +5970,8 @@ class BugBearVisitor(ast.NodeVisitor):
             return True
         if isinstance(receiver, ast.Call):
             receiver = receiver.func
+        if isinstance(receiver, ast.Subscript):
+            receiver = receiver.value
         if isinstance(receiver, ast.Name) and receiver.id in {"dict", "OrderedDict"}:
             name = receiver.id
             source = "builtins" if name == "dict" else "collections"
@@ -6006,22 +6008,20 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return
 
-        if _contains_mutable_literal(value) or (
-            isinstance(value, ast.Call)
-            and (
-                self._call_from_module(
-                    value.func,
-                    "builtins",
-                    {"bytearray", "dict", "list", "set"},
-                    unbound=True,
-                )
-                or self._call_from_module(
-                    value.func,
-                    "collections",
-                    {"Counter", "OrderedDict", "defaultdict", "deque"},
-                    unbound=True,
-                )
-            )
+        if _contains_mutable_literal(value):
+            self.add_error("B046", value)
+            return
+        if not isinstance(value, ast.Call):
+            return
+
+        func = value.func.value if isinstance(value.func, ast.Subscript) else value.func
+        if self._call_from_module(
+            func, "builtins", {"bytearray", "dict", "list", "set"}, unbound=True
+        ) or self._call_from_module(
+            func,
+            "collections",
+            {"Counter", "OrderedDict", "defaultdict", "deque"},
+            unbound=True,
         ):
             self.add_error("B046", value)
 
