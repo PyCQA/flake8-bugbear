@@ -5231,8 +5231,12 @@ class BugBearVisitor(ast.NodeVisitor):
         if name in {"cycle", "count"}:
             return True
         elif name == "repeat":
-            if len(node.args) == 1 and len(node.keywords) == 0:
-                # itertools.repeat(iterable)
+            if (
+                len(node.args) == 1
+                and not isinstance(node.args[0], ast.Starred)
+                and not node.keywords
+            ):
+                # itertools.repeat(iterable), an unpacked argument may include times
                 return True
             if (
                 not node.args
