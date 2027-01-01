@@ -342,7 +342,10 @@ generator expressions (which are lazy, so their body never runs) and lambdas (wh
 nothing can call), as long as what they evaluate right away doesn't call a function, like
 ``(x for x in f())`` or ``lambda x=f(): x``. Calls to ``map``, ``filter``,
 ``reversed``, ``zip`` and ``enumerate`` are reported too: they are lazy, so in
-``map(print, items)`` on its own line ``print`` is never called. Shifts, bitwise
+``map(print, items)`` on its own line ``print`` is never called. A builtin that goes
+through its argument does run a generator expression given to it. A call such as
+``any(f(x) for x in items)`` is left alone when that calls a function for the items
+or assigns a name with ``:=``. Shifts, bitwise
 operators and ``@`` are left alone, since libraries overload them for their side
 effects, and so is an operation, a generator expression, a lambda with defaults or a
 function call directly in a ``try`` or ``with`` block, where it may be run only to see
@@ -1034,6 +1037,10 @@ UNRELEASED
   is used, as in ``func = getattr(x, "__call__", x)`` or
   ``iscoroutinefunction(getattr(x, "__call__", x))``. It is still reported as a
   condition and when it is compared with ``None``.
+* B018: don't report ``all()``, ``any()``, ``tuple()`` and the other builtins that go
+  through their argument when it is a generator expression that calls a function
+  for the items or assigns a name with ``:=``, as in
+  ``any(handler.close() for handler in handlers)``.
 * B902: don't report a function that only the class body calls, such as a
   factory or a decorator the class defines for its own methods, as in
   ``db_for_read = _router_func("db_for_read")``.

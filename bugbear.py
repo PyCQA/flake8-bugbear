@@ -140,6 +140,19 @@ B018_ARITHMETIC_OPERATORS = (
 # never calls `print`. `iter` is left out: `iter(x)` calls `x.__iter__()` right
 # away, which is what a bare `iter(x)` is usually for.
 B018_LAZY_FUNCTIONS = ("enumerate", "filter", "map", "reversed", "zip")
+# The FUNCTIONS_WITHOUT_SIDE_EFFECTS that go through their only positional
+# argument, so they run a generator expression given there.
+B018_ITERATING_FUNCTIONS = (
+    "all",
+    "any",
+    "dict",
+    "frozenset",
+    "max",
+    "min",
+    "set",
+    "sorted",
+    "tuple",
+)
 B015_RAISING_OPERATORS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
 B018_DISPLAYS = (ast.List, ast.Set, ast.Dict, ast.Tuple)
 # Everything a dict comprehension key can consist of without being computed anew
@@ -4326,11 +4339,14 @@ class BugBearVisitor(ast.NodeVisitor):
         local: str,
         shadowed: bool = False,
         at: ast.AST | None = None,
+        skip_class_body: bool = False,
     ) -> bool:
         """Whether an enclosing scope rebinds ``local`` away from ``<source>.<name>``.
 
         ``shadowed`` is the state at module level, so a scope that imports it
         back from ``<source>``, as in ``from builtins import len``, clears it.
+        ``skip_class_body`` is for a name in a generator expression, which doesn't
+        see the names of the class body that it is in.
         """
         if len(self.contexts) <= 1:
             return shadowed
@@ -4348,7 +4364,9 @@ class BugBearVisitor(ast.NodeVisitor):
             if self._scope_header_shadows(scope, local):
                 shadowed = True
             if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and not (
-                idx == last_idx and isinstance(scope, ast.ClassDef)
+                idx == last_idx
+                and isinstance(scope, ast.ClassDef)
+                and not skip_class_body
             ):
                 continue
             active_nodes: set[int] | None = None
@@ -5252,15 +5270,9 @@ class BugBearVisitor(ast.NodeVisitor):
                             or node.value.func.id in FUNCTIONS_WITHOUT_SIDE_EFFECTS
                         )
                         # The builtin unless the nearest scope binding it says otherwise.
-                        and not self._is_locally_shadowed(
-                            "builtins",
-                            node.value.func.id,
-                            node.value.func.id,
-                            shadowed=not self._bare_name_is_from(
-                                "builtins", node.value.func.id, module_level=True
-                            ),
-                            at=node,
-                        )
+                        and self._b018_is_builtin(node.value.func.id, node)
+                        # `any(f(x) for x in items)` calls `f` for the items
+                        and not self._b018_runs_generator(node.value, node)
                     )
                 )
                 # directly in a `try` or `with` block, an operation or a call is
@@ -5273,6 +5285,63 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         ):
             self.add_error("B018", node, node.value.__class__.__name__)
+
+    def _b018_is_builtin(
+        self, name: str, at: ast.AST, in_generator: bool = False
+    ) -> bool:
+        return not self._is_locally_shadowed(
+            "builtins",
+            name,
+            name,
+            shadowed=not self._bare_name_is_from("builtins", name, module_level=True),
+            at=at,
+            skip_class_body=in_generator,
+        )
+
+    def _b018_runs_generator(
+        self, call: ast.Call, at: ast.AST, bound: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether a builtin goes through a generator expression that does something.
+
+        `any(f(x) for x in items)` calls `f` for the items, which the generator
+        expression alone never does. Its first iterable is left out: that one is
+        evaluated before the builtin runs, like the argument of `len(f())`.
+        `bound` has the names that the comprehensions around the call bind.
+        """
+        if not (
+            isinstance(call.func, ast.Name)
+            and call.func.id in B018_ITERATING_FUNCTIONS
+            and len(call.args) == 1
+            and isinstance(call.args[0], ast.GeneratorExp)
+        ):
+            return False
+        generator = call.args[0]
+        # the builtins raise for an asynchronous generator expression
+        if any(comprehension.is_async for comprehension in generator.generators) or any(
+            isinstance(node, ast.Await)
+            or isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp))
+            and any(comprehension.is_async for comprehension in node.generators)
+            for part, _ in _comprehension_parts(generator, bound, prune=False)
+            for node, _ in _evaluated_nodes(part, bound, prune=False)
+        ):
+            return False
+        for part, names in _comprehension_parts(generator, bound):
+            for node, local in _evaluated_nodes(part, names):
+                if isinstance(node, ast.NamedExpr):
+                    return True
+                if isinstance(node, ast.Call) and (
+                    # a builtin that B018 reports does nothing by being called
+                    not isinstance(node.func, ast.Name)
+                    or node.func.id in local
+                    or node.func.id not in (
+                        *B018_LAZY_FUNCTIONS,
+                        *FUNCTIONS_WITHOUT_SIDE_EFFECTS,
+                    )
+                    or not self._b018_is_builtin(node.func.id, at, in_generator=True)
+                    or self._b018_runs_generator(node, at, local)
+                ):
+                    return True
+        return False
 
     def check_for_b021(
         self, node: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -7351,6 +7420,96 @@ def _boolean_operands(node: ast.expr) -> list[ast.expr]:
             operand for value in node.values for operand in _boolean_operands(value)
         ]
     return [node]
+
+
+def _constant_truth(node: ast.expr) -> bool | None:
+    """Whether an expression is true or false no matter what the names in it are."""
+    if isinstance(node, ast.Constant):
+        return bool(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        truth = _constant_truth(node.operand)
+        return None if truth is None else not truth
+    if isinstance(node, ast.BoolOp):
+        # one false value decides an `and`, one true value an `or`
+        deciding = isinstance(node.op, ast.Or)
+        truths = [_constant_truth(value) for value in node.values]
+        if deciding in truths:
+            return deciding
+        return None if None in truths else not deciding
+    if isinstance(node, ast.IfExp):
+        truth = _constant_truth(node.test)
+        if truth is not None:
+            return _constant_truth(node.body if truth else node.orelse)
+    return None
+
+
+def _comprehension_parts(
+    node: ast.GeneratorExp | ast.ListComp | ast.SetComp | ast.DictComp,
+    bound: frozenset[str],
+    prune: bool = True,
+) -> Iterator[tuple[ast.expr, frozenset[str]]]:
+    """What a comprehension evaluates for an item, in that order.
+
+    The first iterable isn't one of them: it is evaluated once and outside of
+    the comprehension. Each part comes with the names that are bound around it,
+    `bound` and the targets of the comprehension. With `prune`, nothing comes
+    after a filter that is never true.
+    """
+    bound = bound.union(
+        *(names_from_assignments(clause.target) for clause in node.generators)
+    )
+    for index, clause in enumerate(node.generators):
+        if index:
+            yield clause.iter, bound
+        for condition in clause.ifs:
+            yield condition, bound
+            if prune and _constant_truth(condition) is False:
+                return
+    if isinstance(node, ast.DictComp):
+        yield node.key, bound
+        # `{**item for item in items}` has no value
+        if node.value is not None:
+            yield node.value, bound
+    else:
+        yield node.elt, bound
+
+
+def _evaluated_nodes(
+    node: ast.AST, bound: frozenset[str], prune: bool = True
+) -> Iterator[tuple[ast.AST, frozenset[str]]]:
+    """The nodes that evaluating an expression reaches, with the names bound there.
+
+    The body of a lambda isn't run then, and neither is a generator expression
+    past its first iterable. With `prune`, a constant also decides how far an
+    `and` or `or` goes and which branch of a conditional expression is taken.
+    """
+    yield node, bound
+    children: Iterable[ast.AST]
+    if isinstance(node, ast.Lambda):
+        children = _lambda_defaults(node)
+    elif isinstance(node, ast.GeneratorExp):
+        children = [node.generators[0].iter]
+    elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
+        yield from _evaluated_nodes(node.generators[0].iter, bound, prune)
+        for part, names in _comprehension_parts(node, bound, prune):
+            yield from _evaluated_nodes(part, names, prune)
+        return
+    elif prune and isinstance(node, ast.BoolOp):
+        children = []
+        for value in node.values:
+            children.append(value)
+            if _constant_truth(value) is isinstance(node.op, ast.Or):
+                break
+    elif prune and isinstance(node, ast.IfExp):
+        truth = _constant_truth(node.test)
+        if truth is None:
+            children = [node.test, node.body, node.orelse]
+        else:
+            children = [node.test, node.body if truth else node.orelse]
+    else:
+        children = ast.iter_child_nodes(node)
+    for child in children:
+        yield from _evaluated_nodes(child, bound, prune)
 
 
 def _is_named_like_class(node: ast.expr) -> bool:
