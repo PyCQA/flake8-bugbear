@@ -133,3 +133,15 @@ class ConditionalAbstractProperty(ABC):
 
     @value.setter
     def value(self, new_value): ...
+
+
+class AssignedAbstractProperty(ABC):
+    value = property(abstractmethod(lambda self: None))
+
+    @value.setter
+    def value(self, new_value): ...
+
+    concrete = property(lambda self: None)
+
+    @concrete.setter
+    def concrete(self, new_value): ...  # error # B027: 4, "concrete"
