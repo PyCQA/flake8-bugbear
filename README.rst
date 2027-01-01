@@ -947,6 +947,8 @@ UNRELEASED
 
 * B918: add an optional check for reads of loop variables after a ``for`` or
   ``async for`` loop (#79).
+* B007: don't report a loop variable that is read in the loop target, as in
+  ``for i, out[i] in enumerate(items): pass``.
 * B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
   ``for old, new in zip(items, others): items.remove(old)``.
 * B046: detect shared mutable values in ``defaultdict.fromkeys()`` and

@@ -2618,6 +2618,12 @@ class BugBearVisitor(ast.NodeVisitor):
         for expr in node.body + node.orelse:
             body.visit(expr)
         unused_names = ctrl_names - set(body.names)
+        # The target can read a loop variable too: `for i, out[i] in enumerate(x):`
+        unused_names -= {
+            n.id
+            for n in ast.walk(node.target)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+        }
         scope = self.contexts[-1].node
         # Names bound in a class body are not visible to the functions nested in it.
         if unused_names and not isinstance(scope, ast.ClassDef):
