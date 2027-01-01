@@ -752,7 +752,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)`` and ``map(function, x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)``, ``itertools.filterfalse(function, x)`` and ``map(function, x)`` are checked against ``x``.
 
 .. _B910:
 
@@ -935,6 +935,7 @@ UNRELEASED
 * B023: don't report a function defined in a loop that is only passed to a call that
   is done with it on return, such as ``sorted(rows, key=by_order)``,
   ``re.sub(pattern, replace, text)`` or ``list(map(convert, rows))``, as for a lambda.
+* B909: check loops over ``itertools.filterfalse(function, x)`` for mutations of ``x``.
 * B909: also check loops over ``filter(function, x)`` and ``map(function, x)`` for
   mutations of ``x``, as in ``for item in filter(is_old, items): items.remove(item)``.
 * B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the

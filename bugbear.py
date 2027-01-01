@@ -6082,6 +6082,18 @@ class BugBearVisitor(ast.NodeVisitor):
         enumerated = False
         while isinstance(iterable, ast.Call) and iterable.args:
             func = iterable.func
+            if (
+                len(iterable.args) == 2
+                and self._call_from_module(func, "itertools", {"filterfalse"})
+                and not (
+                    isinstance(func, ast.Attribute)
+                    and isinstance(func.value, ast.Name)
+                    and self._is_rebound(func.value.id, "itertools")
+                )
+            ):
+                # Like filter(), filterfalse() yields the original items.
+                iterable = iterable.args[1]
+                continue
             if not (
                 isinstance(func, ast.Name)
                 and func.id in {"iter", "enumerate", "reversed", "filter", "map"}
