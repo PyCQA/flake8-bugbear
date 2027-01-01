@@ -3,11 +3,9 @@ import builtins as bi
 import collections
 import collections as col
 from builtins import dict as D
-from collections import ChainMap
+from collections import ChainMap, OrderedDict, defaultdict
 from collections import ChainMap as CM
-from collections import OrderedDict
 from collections import OrderedDict as OD
-from collections import defaultdict
 from collections import defaultdict as DD
 
 keys = ("a", "b")
