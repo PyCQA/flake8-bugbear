@@ -145,3 +145,13 @@ class AssignedAbstractProperty(ABC):
 
     @concrete.setter
     def concrete(self, new_value): ...  # error # B027: 4, "concrete"
+
+
+class TupleAssignedAbstractProperty(ABC):
+    value, concrete = property(abstractmethod(lambda self: None)), property(lambda self: None)
+
+    @value.setter
+    def value(self, new_value): ...
+
+    @concrete.setter
+    def concrete(self, new_value): ...  # error # B027: 4, "concrete"

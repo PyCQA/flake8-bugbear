@@ -1,4 +1,6 @@
 import os
+from builtins import FileNotFoundError as MissingFile
+from builtins import OSError as FilesystemError
 
 try:
     pass
@@ -91,3 +93,28 @@ except ValueError:
     pass
 except ValueError:
     pass
+
+
+# built-in exceptions imported under an alias
+try:
+    pass
+except FilesystemError:
+    pass
+except FileNotFoundError:  # B047: 0, "FileNotFoundError", "FilesystemError", ""
+    pass
+
+try:
+    pass
+except OSError:
+    pass
+except MissingFile:  # B047: 0, "MissingFile", "OSError", ""
+    pass
+
+
+def handle(FilesystemError):
+    try:
+        pass
+    except FilesystemError:
+        pass
+    except FileNotFoundError:
+        pass
