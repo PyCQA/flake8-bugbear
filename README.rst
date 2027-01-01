@@ -592,6 +592,9 @@ Both `BaseException.__reduce__` and `BaseException.__str__` rely on the `args` a
 If you define `__init__` yourself without passing all arguments to `super().__init__` it is very easy to break pickling, especially if they pass keyword arguments which both
 `BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters, unless the class defines ``__reduce__`` or ``__reduce_ex__`` to pass them on.
 You can also assign all arguments to ``self.args`` after the call, as in ``self.args = (foo, bar)``.
+An ``__init__`` without parameters shouldn't pass a message on, as in ``super().__init__("no data")``: copying or unpickling the exception calls the class with that message and raises a ``TypeError``.
+Make the message a default instead, as in ``def __init__(self, message="no data"): super().__init__(message)``.
+This is only reported if the base is a builtin exception or one from the same module, since others may not pass the message on.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
 Exception classes are recognised by resolving builtin and same-module bases where possible, falling back to names ending in ``Exception``, ``Error``, ``Warning``, or ``ExceptionGroup`` for bases from other modules.
@@ -945,6 +948,9 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B042: report an exception whose ``__init__`` takes no arguments but passes some
+  to ``super().__init__()``, as in ``def __init__(self): super().__init__("no data")``.
+  Copying or unpickling it raises a ``TypeError``.
 * B918: add an optional check for reads of loop variables after a ``for`` or
   ``async for`` loop (#79).
 * B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
