@@ -921,6 +921,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
+  ``ChainMap.fromkeys()``, and flag ``ChainMap()`` as a shared value.
+* B046: detect shared mutable values in ``dict.fromkeys()`` when the mapping
+  or the value constructor has type arguments, as in ``dict.fromkeys(keys, list[int]())``.
 * Document project scope: third-party-library-specific checks are out of scope for
   ``flake8-bugbear``; propose them in a dedicated plugin instead (#414).
 * B018, B031 and other checks that look up builtins: recognize module-level
@@ -944,6 +948,8 @@ UNRELEASED
 * B019: also skip enums that inherit from another enum class of the same module.
 * B040: count an assignment expression such as ``(error := e)`` as using the
   exception, like ``error = e``.
+* B040: also recognize calls like ``traceback.print_exc()`` when the module is
+  imported under another name, as in ``import traceback as tb``.
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
@@ -976,6 +982,8 @@ UNRELEASED
   ``itertools.count()``, whose batches are all complete.
 * B905, B911, B912: don't take ``itertools.repeat(*args)`` for an infinite iterator,
   since the unpacked arguments may include ``times``.
+* B024, B027: recognize abstract members that are assigned in the class body, such as
+  ``name = abc.abstractproperty()`` or ``name = property(abstractmethod(function))``.
 
 26.12.30
 ~~~~~~~~

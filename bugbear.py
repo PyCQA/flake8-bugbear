@@ -2144,7 +2144,10 @@ class BugBearVisitor(ast.NodeVisitor):
         current_b040_caught_exceptions = self.b040_caught_exceptions
         self.check_for_b040_usage(node.args)
         self.check_for_b040_usage(node.keywords)
-        if self.b040_caught_exceptions and _reports_handled_exception(node):
+        if self.b040_caught_exceptions and (
+            _reports_handled_exception(node)
+            or self._is_b040_call_on_module_alias(node.func)
+        ):
             self._b040_use_current_exception()
 
         self.generic_visit(node)
@@ -3712,6 +3715,20 @@ class BugBearVisitor(ast.NodeVisitor):
                 is not None
             )
 
+        def is_abstract_value(expr: ast.expr | None) -> bool:
+            # `abc.abstractproperty()`, `abstractmethod(function)`, or one of them
+            # in a descriptor: `property(abstractmethod(function))`
+            if not isinstance(expr, ast.Call):
+                return False
+            if self._call_from_module(expr.func, "abc", ABC_ABSTRACT_DECORATORS):
+                return True
+            if not self._call_from_module(
+                expr.func, "builtins", B049_DESCRIPTORS, unbound=True
+            ):
+                return False
+            arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
+            return any(map(is_abstract_value, arguments))
+
         def is_overload(expr: ast.expr) -> bool:
             return (isinstance(expr, ast.Name) and expr.id == "overload") or (
                 isinstance(expr, ast.Attribute) and expr.attr == "overload"
@@ -3763,9 +3780,15 @@ class BugBearVisitor(ast.NodeVisitor):
 
             # only check function defs
             if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                # but abstract methods can also be defined in an `if` or `try`
+                # but abstract methods can also be defined in an `if` or `try`,
+                # or assigned as in `name = abc.abstractproperty()`
                 for child in children_in_scope(stmt):
                     if isinstance(
+                        child, (ast.Assign, ast.AnnAssign)
+                    ) and is_abstract_value(child.value):
+                        has_abstract_method = True
+                        abstract_names.update(_module_bound_names(child))
+                    elif isinstance(
                         child, (ast.FunctionDef, ast.AsyncFunctionDef)
                     ) and any(map(is_abstract_decorator, child.decorator_list)):
                         has_abstract_method = True
@@ -4325,6 +4348,17 @@ class BugBearVisitor(ast.NodeVisitor):
                 )
             shadowed = self._body_shadows[key]
         return shadowed
+
+    def _is_b040_call_on_module_alias(self, func: ast.expr) -> bool:
+        """Like ``tb.print_exc()`` after ``import traceback as tb``."""
+        return (
+            isinstance(func, ast.Attribute)
+            and self._is_imported_module(func.value)
+            and any(
+                self._call_from_module(func, module, {name})
+                for module, name in B040_HANDLED_EXCEPTION_CALLS
+            )
+        )
 
     def _call_from_module(
         self, func: ast.expr, source: str, names: set[str], *, unbound: bool = False
@@ -5974,7 +6008,12 @@ class BugBearVisitor(ast.NodeVisitor):
             return True
         if isinstance(receiver, ast.Call):
             receiver = receiver.func
-        if isinstance(receiver, ast.Name) and receiver.id in {"dict", "OrderedDict"}:
+        if isinstance(receiver, ast.Subscript):
+            receiver = receiver.value
+        mappings = {"ChainMap", "OrderedDict", "defaultdict"}
+        if isinstance(receiver, ast.Name) and (
+            receiver.id == "dict" or receiver.id in mappings
+        ):
             name = receiver.id
             source = "builtins" if name == "dict" else "collections"
             return not self._is_locally_shadowed(
@@ -5985,8 +6024,7 @@ class BugBearVisitor(ast.NodeVisitor):
             )
         return (
             self._call_from_module(receiver, "builtins", {"dict"}) is not None
-            or self._call_from_module(receiver, "collections", {"OrderedDict"})
-            is not None
+            or self._call_from_module(receiver, "collections", mappings) is not None
         )
 
     def check_for_b046(self, node: ast.Call) -> None:
@@ -6010,22 +6048,20 @@ class BugBearVisitor(ast.NodeVisitor):
         else:
             return
 
-        if _contains_mutable_literal(value) or (
-            isinstance(value, ast.Call)
-            and (
-                self._call_from_module(
-                    value.func,
-                    "builtins",
-                    {"bytearray", "dict", "list", "set"},
-                    unbound=True,
-                )
-                or self._call_from_module(
-                    value.func,
-                    "collections",
-                    {"Counter", "OrderedDict", "defaultdict", "deque"},
-                    unbound=True,
-                )
-            )
+        if _contains_mutable_literal(value):
+            self.add_error("B046", value)
+            return
+        if not isinstance(value, ast.Call):
+            return
+
+        func = value.func.value if isinstance(value.func, ast.Subscript) else value.func
+        if self._call_from_module(
+            func, "builtins", {"bytearray", "dict", "list", "set"}, unbound=True
+        ) or self._call_from_module(
+            func,
+            "collections",
+            {"ChainMap", "Counter", "OrderedDict", "defaultdict", "deque"},
+            unbound=True,
         ):
             self.add_error("B046", value)
 
