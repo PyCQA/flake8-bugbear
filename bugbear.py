@@ -3717,17 +3717,36 @@ class BugBearVisitor(ast.NodeVisitor):
 
         def is_abstract_value(expr: ast.expr | None) -> bool:
             # `abc.abstractproperty()`, `abstractmethod(function)`, or one of them
-            # in a descriptor: `property(abstractmethod(function))`
+            # in a descriptor: `property(abstractmethod(function))` or
+            # `functools.partialmethod(abstractmethod(function), argument)`
             if not isinstance(expr, ast.Call):
                 return False
             if self._call_from_module(expr.func, "abc", ABC_ABSTRACT_DECORATORS):
                 return True
+            if self._call_from_module(expr.func, "functools", {"partialmethod"}):
+                return bool(expr.args) and is_abstract_value(expr.args[0])
             if not self._call_from_module(
                 expr.func, "builtins", B049_DESCRIPTORS, unbound=True
             ):
                 return False
             arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
             return any(map(is_abstract_value, arguments))
+
+        def names_assigned_abstract(
+            assignment: ast.Assign | ast.AnnAssign,
+        ) -> Iterator[str]:
+            if assignment.value is None:
+                return
+            targets = (
+                assignment.targets
+                if isinstance(assignment, ast.Assign)
+                else [assignment.target]
+            )
+            for target in targets:
+                for name in names_from_assignments(target):
+                    values = _values_bound_to(name, target, assignment.value)
+                    if any(map(is_abstract_value, values)):
+                        yield name
 
         def is_overload(expr: ast.expr) -> bool:
             return (isinstance(expr, ast.Name) and expr.id == "overload") or (
@@ -3783,11 +3802,10 @@ class BugBearVisitor(ast.NodeVisitor):
                 # but abstract methods can also be defined in an `if` or `try`,
                 # or assigned as in `name = abc.abstractproperty()`
                 for child in children_in_scope(stmt):
-                    if isinstance(
-                        child, (ast.Assign, ast.AnnAssign)
-                    ) and is_abstract_value(child.value):
-                        has_abstract_method = True
-                        abstract_names.update(_module_bound_names(child))
+                    if isinstance(child, (ast.Assign, ast.AnnAssign)):
+                        assigned_names = set(names_assigned_abstract(child))
+                        has_abstract_method |= bool(assigned_names)
+                        abstract_names |= assigned_names
                     elif isinstance(
                         child, (ast.FunctionDef, ast.AsyncFunctionDef)
                     ) and any(map(is_abstract_decorator, child.decorator_list)):
