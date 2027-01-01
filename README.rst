@@ -944,6 +944,8 @@ UNRELEASED
 * B019: also skip enums that inherit from another enum class of the same module.
 * B040: count an assignment expression such as ``(error := e)`` as using the
   exception, like ``error = e``.
+* B040: also recognize calls like ``traceback.print_exc()`` when the module is
+  imported under another name, as in ``import traceback as tb``.
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.

@@ -2144,7 +2144,10 @@ class BugBearVisitor(ast.NodeVisitor):
         current_b040_caught_exceptions = self.b040_caught_exceptions
         self.check_for_b040_usage(node.args)
         self.check_for_b040_usage(node.keywords)
-        if self.b040_caught_exceptions and _reports_handled_exception(node):
+        if self.b040_caught_exceptions and (
+            _reports_handled_exception(node)
+            or self._is_b040_call_on_module_alias(node.func)
+        ):
             self._b040_use_current_exception()
 
         self.generic_visit(node)
@@ -4325,6 +4328,17 @@ class BugBearVisitor(ast.NodeVisitor):
                 )
             shadowed = self._body_shadows[key]
         return shadowed
+
+    def _is_b040_call_on_module_alias(self, func: ast.expr) -> bool:
+        """Like ``tb.print_exc()`` after ``import traceback as tb``."""
+        return (
+            isinstance(func, ast.Attribute)
+            and self._is_imported_module(func.value)
+            and any(
+                self._call_from_module(func, module, {name})
+                for module, name in B040_HANDLED_EXCEPTION_CALLS
+            )
+        )
 
     def _call_from_module(
         self, func: ast.expr, source: str, names: set[str], *, unbound: bool = False
