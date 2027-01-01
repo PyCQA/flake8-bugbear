@@ -7155,7 +7155,9 @@ def _comprehension_parts(
                 return
     if isinstance(node, ast.DictComp):
         yield node.key, bound
-        yield node.value, bound
+        # `{**item for item in items}` has no value
+        if node.value is not None:
+            yield node.value, bound
     else:
         yield node.elt, bound
 
