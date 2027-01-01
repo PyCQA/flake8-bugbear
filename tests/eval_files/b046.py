@@ -97,6 +97,22 @@ dict.fromkeys(keys, other.list())
 dict.fromkeys(keys, other.bytearray())
 
 
+# Type arguments do not change how many times the default is constructed.
+dict.fromkeys(keys, list[int]())  # B046: 20
+dict.fromkeys(keys, col.deque[int]())  # B046: 20
+dict[str, list[int]].fromkeys(keys, [])  # B046: 36
+OD[str, list[int]]().fromkeys(keys, value=[])  # B046: 42
+dict.fromkeys(keys, tuple[int, ...]())
+dict.fromkeys(keys, list[int])
+dict.fromkeys(keys, factories[name]())
+other[str, int].fromkeys(keys, [])
+
+
+def shadowed_generics(dict, list):
+    dict[str, int].fromkeys(keys, [])
+    D.fromkeys(keys, list[int]())
+
+
 def immutable_factory(list):
     return dict.fromkeys(keys, list())
 
