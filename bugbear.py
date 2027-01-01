@@ -6138,14 +6138,34 @@ class BugBearVisitor(ast.NodeVisitor):
         return iterable, enumerated
 
     def check_for_b909(self, node: ast.For) -> None:
-        iterable, enumerated = self._b909_unwrap(node.iter)
+        for mutation in self._b909_mutations(node, node.iter):
+            self.add_error("B909", mutation)
+
+    def _b909_mutations(
+        self, node: ast.For, expr: ast.expr, zipped: bool = False
+    ) -> dict[ast.stmt | ast.Call, None]:
+        """Find mutations of what `expr`, the loop's iterable or a part of it, reads."""
+        iterable, enumerated = self._b909_unwrap(expr)
+        if (
+            isinstance(iterable, ast.Call)
+            and isinstance(iterable.func, ast.Name)
+            and iterable.func.id == "zip"
+            and self._b909_is_builtin(iterable.func)
+        ):
+            # zip() reads each of its arguments while the loop runs
+            mutations: dict[ast.stmt | ast.Call, None] = {}
+            for arg in iterable.args:
+                mutations |= self._b909_mutations(node, arg, zipped=True)
+            return mutations
+        # As with enumerate(), the loop target of zip() isn't an item of `iterable`.
+        enumerated |= zipped
         # Removing or appending items is safe in a loop over `reversed(some_list)`,
         # so only report what must be a dictionary there.
         maybe_reversed_list = any(
             isinstance(call, ast.Call)
             and isinstance(call.func, ast.Name)
             and call.func.id == "reversed"
-            for call in ast.walk(node.iter)
+            for call in ast.walk(expr)
         )
         # the loop variable holding a key of the iterable, if there is one
         target: ast.expr | None = None if enumerated else node.target
@@ -6170,11 +6190,11 @@ class BugBearVisitor(ast.NodeVisitor):
             maybe_reversed_list = False
 
         if not isinstance(iterable, (ast.Name, ast.Attribute)):
-            return
+            return {}
 
         name = _to_name_str(iterable)
         if name is None:
-            return
+            return {}
 
         key = _to_name_str(target)
         # `x[index] = ...` with the index of `enumerate(x)` replaces an item
@@ -6195,7 +6215,7 @@ class BugBearVisitor(ast.NodeVisitor):
             and (name == bound_name or name.startswith(f"{bound_name}."))
             for bound_name in bound_names
         ):
-            return
+            return {}
 
         # a key that the body rebinds is no longer known to be in the iterable
         if isinstance(target, ast.Name) and any(
@@ -6218,9 +6238,11 @@ class BugBearVisitor(ast.NodeVisitor):
             compare_key=isinstance(target, ast.Name),
         )
         checker.visit(node.body)
-        for mutation in checker.mutations | checker._live:
-            if not maybe_reversed_list or _removes_key(mutation, key):
-                self.add_error("B909", mutation)
+        return {
+            mutation: None
+            for mutation in checker.mutations | checker._live
+            if not maybe_reversed_list or _removes_key(mutation, key)
+        }
 
     def check_for_b910(self, node: ast.Call) -> None:
         if (
