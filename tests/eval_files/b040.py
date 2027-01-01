@@ -416,6 +416,23 @@ except Exception as e:
     e.add_note("...")  # safe
     msg = traceback.format_exc()
 
+import traceback as tb
+
+try:
+    ...
+except Exception as e:
+    e.add_note("...")  # safe
+    tb.print_exc()
+
+
+def shadowed_traceback_alias(tb):
+    try:
+        ...
+    except Exception as e:  # B040: 4
+        e.add_note("...")
+        tb.print_exc()
+
+
 try:
     ...
 except Exception as e:
