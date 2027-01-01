@@ -818,6 +818,25 @@ the pattern anywhere) or ``re.fullmatch`` (require it to cover the whole
 string) instead. Only the module-level ``re.match`` call is reported; the
 ``match()`` method of a compiled pattern is left alone.
 
+.. _B918:
+
+**B918**: A variable bound only by ``for`` or ``async for`` targets is read
+after a loop in the same scope. The name retains the last value assigned by
+the loop, or may be unbound if the iterable was empty. This check also applies
+to search loops that use ``break``. To keep the result, initialize a separate
+name such as ``found = None`` before the loop and assign ``found = item``
+when the loop finds a match.
+
+Other bindings in the same scope suppress the warning. Names declared
+``global`` or ``nonlocal`` are skipped. The loop body, target, and ``else``
+are part of the loop, but a later loop's iterable is evaluated before that
+loop binds its target. The check skips a read in another branch of the same
+``if``, ``match`` or ``try`` when the branches are mutually exclusive. It does
+not follow control flow through calls, ``return``, ``raise``, ``break`` or
+``continue``. Nested function, lambda and class bodies do not count as reads in
+the enclosing scope. Decorators, defaults and bases do, and so do annotations
+that Python evaluates right away, except those of generic functions.
+
 .. _B950:
 
 **B950**: Line too long. This is a pragmatic equivalent of
@@ -921,6 +940,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B918: add an optional check for reads of loop variables after a ``for`` or
+  ``async for`` loop (#79).
 * B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
   ``for old, new in zip(items, others): items.remove(old)``.
 * B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
