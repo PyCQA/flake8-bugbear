@@ -978,6 +978,8 @@ UNRELEASED
   unpacked arguments can contain multiple iterables of different lengths.
 * B911: don't report ``itertools.batched()`` with an infinite iterator such as
   ``itertools.count()``, whose batches are all complete.
+* B024, B027: recognize abstract members that are assigned in the class body, such as
+  ``name = abc.abstractproperty()`` or ``name = property(abstractmethod(function))``.
 
 26.12.30
 ~~~~~~~~

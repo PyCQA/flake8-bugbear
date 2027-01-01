@@ -3715,6 +3715,20 @@ class BugBearVisitor(ast.NodeVisitor):
                 is not None
             )
 
+        def is_abstract_value(expr: ast.expr | None) -> bool:
+            # `abc.abstractproperty()`, `abstractmethod(function)`, or one of them
+            # in a descriptor: `property(abstractmethod(function))`
+            if not isinstance(expr, ast.Call):
+                return False
+            if self._call_from_module(expr.func, "abc", ABC_ABSTRACT_DECORATORS):
+                return True
+            if not self._call_from_module(
+                expr.func, "builtins", B049_DESCRIPTORS, unbound=True
+            ):
+                return False
+            arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
+            return any(map(is_abstract_value, arguments))
+
         def is_overload(expr: ast.expr) -> bool:
             return (isinstance(expr, ast.Name) and expr.id == "overload") or (
                 isinstance(expr, ast.Attribute) and expr.attr == "overload"
@@ -3766,9 +3780,15 @@ class BugBearVisitor(ast.NodeVisitor):
 
             # only check function defs
             if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                # but abstract methods can also be defined in an `if` or `try`
+                # but abstract methods can also be defined in an `if` or `try`,
+                # or assigned as in `name = abc.abstractproperty()`
                 for child in children_in_scope(stmt):
                     if isinstance(
+                        child, (ast.Assign, ast.AnnAssign)
+                    ) and is_abstract_value(child.value):
+                        has_abstract_method = True
+                        abstract_names.update(_module_bound_names(child))
+                    elif isinstance(
                         child, (ast.FunctionDef, ast.AsyncFunctionDef)
                     ) and any(map(is_abstract_decorator, child.decorator_list)):
                         has_abstract_method = True

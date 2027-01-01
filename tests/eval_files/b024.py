@@ -205,3 +205,63 @@ class abc_conditional_nested_class(ABC):  # B024: 0, "abc_conditional_nested_cla
 
     def readall(self):
         foo()
+
+
+# an abstract member can also be assigned instead of decorated
+class abc_assign_abstractproperty(ABC):  # safe
+    name = abc.abstractproperty()
+
+    def method(self):
+        foo()
+
+
+class abc_annassign_abstractproperty(ABC):  # safe
+    name: str = abc.abstractproperty()
+
+    def method(self):
+        foo()
+
+
+class abc_assign_property_of_abstractmethod(ABC):  # safe
+    name = property(abc.abstractmethod(lambda self: None))
+
+    def method(self):
+        foo()
+
+
+class abc_assign_property_of_alias(ABC):  # safe
+    name = property(fget=is_abstract(foo))
+
+    def method(self):
+        foo()
+
+
+class abc_assign_abstractmethod(ABC):  # safe
+    def _read(self):
+        foo()
+
+    read = abstractmethod(_read)
+
+
+class abc_conditional_assign_abstractmethod(ABC):  # safe
+    if sys.version_info >= (3, 12):
+        read = abstractmethod(foo)
+
+    def method(self):
+        foo()
+
+
+class abc_assign_concrete_property(ABC):  # B024: 0, "abc_assign_concrete_property"
+    name = property(foo)
+
+    def method(self):
+        foo()
+
+
+# the abstract function is only passed on, so the attribute isn't abstract
+class abc_assign_other_call(ABC):  # B024: 0, "abc_assign_other_call"
+    name = foo(abstractmethod(foo))
+    abstract_name = abstract_name()
+
+    def method(self):
+        foo()
