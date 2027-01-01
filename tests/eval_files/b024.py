@@ -265,3 +265,51 @@ class abc_assign_other_call(ABC):  # B024: 0, "abc_assign_other_call"
 
     def method(self):
         foo()
+
+
+import functools
+from functools import partialmethod
+
+
+class abc_assign_tuple(ABC):  # safe
+    name, size = abc.abstractproperty(), abc.abstractproperty()
+
+    def method(self):
+        foo()
+
+
+class abc_assign_tuple_partly_abstract(ABC):  # safe
+    name, (size, kind) = None, [foo, property(abstractmethod(foo))]
+
+    def method(self):
+        foo()
+
+
+# the attribute is a tuple, which isn't abstract
+class abc_assign_one_name_to_tuple(ABC):  # B024: 0, "abc_assign_one_name_to_tuple"
+    names = abc.abstractproperty(), abc.abstractproperty()
+
+    def method(self):
+        foo()
+
+
+class abc_assign_partialmethod(ABC):  # safe
+    read = functools.partialmethod(abstractmethod(foo), 1)
+
+    def method(self):
+        foo()
+
+
+class abc_assign_property_of_partialmethod(ABC):  # safe
+    name = property(partialmethod(abstractmethod(foo)))
+
+    def method(self):
+        foo()
+
+
+# only the first argument of `partialmethod` makes it abstract
+class abc_assign_concrete_partialmethod(ABC):  # B024: 0, "abc_assign_concrete_partialmethod"
+    read = functools.partialmethod(foo, abstractmethod(foo))
+
+    def method(self):
+        foo()

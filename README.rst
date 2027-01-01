@@ -981,7 +981,9 @@ UNRELEASED
 * B911: don't report ``itertools.batched()`` with an infinite iterator such as
   ``itertools.count()``, whose batches are all complete.
 * B024, B027: recognize abstract members that are assigned in the class body, such as
-  ``name = abc.abstractproperty()`` or ``name = property(abstractmethod(function))``.
+  ``name = abc.abstractproperty()``, ``name = property(abstractmethod(function))`` or
+  ``name = functools.partialmethod(abstractmethod(function))``, also when several are
+  assigned at once, as in ``a, b = abc.abstractproperty(), abc.abstractproperty()``.
 
 26.12.30
 ~~~~~~~~
