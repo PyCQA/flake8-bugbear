@@ -431,3 +431,17 @@ def shadowed_builtins(code, eval, locals):
     for name in "ab":  # B007: 8, "name"
         eval(code)
         locals()
+
+
+# The loop target can read a loop variable, too.
+for i, out[i] in enumerate(values):
+    pass
+
+for key, (table[key], _) in pairs:
+    pass
+
+for obj, obj.parent in pairs:
+    pass
+
+for i, out[j] in enumerate(values):  # B007: 4, "i"
+    pass

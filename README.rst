@@ -595,6 +595,9 @@ Both `BaseException.__reduce__` and `BaseException.__str__` rely on the `args` a
 If you define `__init__` yourself without passing all arguments to `super().__init__` it is very easy to break pickling, especially if they pass keyword arguments which both
 `BaseException.__new__` and `BaseException.__init__` ignore. It's also important that `__init__` not accept any keyword-only parameters, unless the class defines ``__reduce__`` or ``__reduce_ex__`` to pass them on.
 You can also assign all arguments to ``self.args`` after the call, as in ``self.args = (foo, bar)``.
+An ``__init__`` without parameters shouldn't pass a message on, as in ``super().__init__("no data")``: copying or unpickling the exception calls the class with that message and raises a ``TypeError``.
+Make the message a default instead, as in ``def __init__(self, message="no data"): super().__init__(message)``.
+This is only reported if the base is a builtin exception or one from the same module, since others may not pass the message on.
 Alternately you can define both `__str__` and `__reduce__` to bypass the need for correct handling of `args`.
 If you define `__str__/__reduce__` in super classes this check is unable to detect it, and we advise disabling it.
 Exception classes are recognised by resolving builtin and same-module bases where possible, falling back to names ending in ``Exception``, ``Error``, ``Warning``, or ``ExceptionGroup`` for bases from other modules.
@@ -710,6 +713,11 @@ or ``_cls``) is also accepted, ``subcls`` and ``submetacls`` are accepted for
 ``type`` isn't an explicit base.
 ``_generate_next_value_`` isn't checked, since ``enum`` calls it as a static
 method even without the decorator.
+A function that only the class body calls after defining it isn't checked
+either, as in ``db_for_read = _router_func("db_for_read")`` or a method decorated
+with ``@_logged``. It is a helper of the class body and gets its arguments from
+that call. It is still checked when the class also uses it as a method, as in
+``self.helper()``, or keeps it under another name.
 A function that the class body wraps with ``name = classmethod(name)`` or
 ``name = staticmethod(name)`` is checked like one with the decorator, unless
 the body may keep the plain function too, as ``alias = name`` does.
@@ -948,8 +956,13 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B042: report an exception whose ``__init__`` takes no arguments but passes some
+  to ``super().__init__()``, as in ``def __init__(self): super().__init__("no data")``.
+  Copying or unpickling it raises a ``TypeError``.
 * B918: add an optional check for reads of loop variables after a ``for`` or
   ``async for`` loop (#79).
+* B007: don't report a loop variable that is read in the loop target, as in
+  ``for i, out[i] in enumerate(items): pass``.
 * B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
   ``for old, new in zip(items, others): items.remove(old)``.
 * B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
@@ -1028,6 +1041,9 @@ UNRELEASED
   through their argument when it is a generator expression that calls a function
   for the items or assigns a name with ``:=``, as in
   ``any(handler.close() for handler in handlers)``.
+* B902: don't report a function that only the class body calls, such as a
+  factory or a decorator the class defines for its own methods, as in
+  ``db_for_read = _router_func("db_for_read")``.
 
 26.12.30
 ~~~~~~~~

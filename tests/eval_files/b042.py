@@ -591,3 +591,145 @@ match None:
         pass
 class UsesMatchBase(MatchBase):  # safe, MatchBase was rebound
     def __init__(self, msg): ...
+
+
+# An __init__ without parameters can't be called again with what it passes on,
+# so copying or unpickling these raises a TypeError.
+class NoParams(Exception):
+    def __init__(self):  # B042: 4
+        super().__init__("no data")
+
+class NoParamsSeveral(OSError):
+    def __init__(self):  # B042: 4
+        self.path = None
+        super(NoParamsSeveral, self).__init__(2, "no data")
+
+class NoParamsVariable(builtins.KeyError):
+    def __init__(self, /):  # B042: 4
+        message = "no data"
+        super().__init__(message)
+
+class NoParamsExplicitBase(Exception, Mixin):
+    def __init__(self):  # B042: 4
+        Mixin.__init__(self, "mixin")
+        Exception.__init__(self, "no data")
+
+class NoParamsStr(Exception):
+    def __init__(self):  # B042: 4
+        super().__init__("no data")
+    def __str__(self): ...
+
+# __getstate__ doesn't change what the class is called with
+class NoParamsGetstate(Exception):
+    def __init__(self):  # B042: 4
+        super().__init__("no data")
+    def __getstate__(self): ...
+
+# the message is a default, so the class can be called with it again
+class NoParamsDefault(Exception):
+    def __init__(self, message="no data"):
+        super().__init__(message)
+
+# `self.args` stays empty
+class NoParamsEmpty(Exception):
+    def __init__(self):
+        super().__init__()
+
+class NoParamsMixinOnly(Exception, Mixin):
+    def __init__(self):
+        Mixin.__init__(self, "mixin")
+
+class NoParamsExplicitBaseEmpty(Exception):
+    def __init__(self):
+        Exception.__init__(self)
+
+class NoParamsOwnArgs(Exception):
+    def __init__(self):
+        super().__init__("no data")
+        self.args = ()
+
+# these may be empty or not reach BaseException
+class NoParamsUnpacked(Exception):
+    def __init__(self):
+        super().__init__(*DEFAULTS)
+
+class NoParamsKeyword(ImportError):
+    def __init__(self):
+        super().__init__(name="no_data")
+
+class NoParamsMixinFirst(Mixin, Exception):
+    def __init__(self):
+        super().__init__("mixin")
+
+class NoParamsOtherObject(Exception):
+    def __init__(self):
+        self.command.__init__("no data")
+        Exception.__init__(Exception(), "no data")
+
+class NoParamsReduce(Exception):
+    def __init__(self):
+        super().__init__("no data")
+    def __reduce__(self):
+        return type(self), ()
+
+# a base from another module may not pass its arguments on, like the
+# HTTPException of werkzeug and starlette
+class NoParamsImportedBase(errors.RemoteError):
+    def __init__(self):
+        super().__init__(404, "no data")
+
+class ImportedBase(errors.RemoteError): ...
+class NoParamsIndirectlyImportedBase(ImportedBase):
+    def __init__(self):
+        super().__init__(404, "no data")
+
+# a base in this module can keep the arguments to itself or handle pickling
+class KeepsArguments(Exception):
+    def __init__(self, message):  # B042: 4
+        self.message = message
+class InheritsKeepsArguments(KeepsArguments): ...
+class NoParamsKept(InheritsKeepsArguments):
+    def __init__(self):
+        super().__init__("no data")
+
+class EmptiesArguments(Exception):
+    def __init__(self, message):  # B042: 4
+        Exception.__init__(self)
+class NoParamsEmptied(EmptiesArguments):
+    def __init__(self):
+        super().__init__("no data")
+
+class DefinesReduce(Exception):
+    def __reduce__(self): ...
+class NoParamsInheritedReduce(DefinesReduce):
+    def __init__(self):
+        super().__init__("no data")
+
+class PassesMessage(Exception):
+    def __init__(self, code, message):  # B042: 4
+        super().__init__(message)
+class NoParamsPassed(PassesMessage):
+    def __init__(self):  # B042: 4
+        super().__init__(404, "no data")
+
+class AssignsArgs(Exception):
+    def __init__(self, message):
+        self.args = (message,)
+class NoParamsAssigned(AssignsArgs):
+    def __init__(self):  # B042: 4
+        super().__init__("no data")
+
+class ClearsArgs(Exception):
+    def __init__(self, message):
+        super().__init__(message)
+        self.args = ()
+class NoParamsCleared(ClearsArgs):
+    def __init__(self):
+        super().__init__("no data")
+
+class PassesToMixinOnly(Exception, Mixin):
+    def __init__(self, message):  # B042: 4
+        Mixin.__init__(self, message)
+class NoParamsPassedToMixin(PassesToMixinOnly):
+    def __init__(self):
+        super().__init__("no data")

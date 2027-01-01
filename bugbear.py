@@ -1788,6 +1788,7 @@ class BugBearVisitor(ast.NodeVisitor):
     # checked again.
     _b006_checked_lambdas: set[int] = field(factory=set, init=False)
     _closure_reads_cache: dict[int, set[str]] = field(factory=dict, init=False)
+    _b902_helpers: dict[int, frozenset[ast.AST]] = field(factory=dict, init=False)
     _symtable_root: Any = field(default=False, init=False)
     _b023_scopes: dict[
         int, tuple[dict[int, ast.AST], dict[str, list[ast.Name]], set[int]]
@@ -2631,6 +2632,12 @@ class BugBearVisitor(ast.NodeVisitor):
         for expr in node.body + node.orelse:
             body.visit(expr)
         unused_names = ctrl_names - set(body.names)
+        # The target can read a loop variable too: `for i, out[i] in enumerate(x):`
+        unused_names -= {
+            n.id
+            for n in ast.walk(node.target)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+        }
         scope = self.contexts[-1].node
         # Names bound in a class body are not visible to the functions nested in it.
         if unused_names and not isinstance(scope, ast.ClassDef):
@@ -5131,6 +5138,12 @@ class BugBearVisitor(ast.NodeVisitor):
             err_node = node
 
         if actual_first_arg not in allowed_first_args:
+            if id(cls) not in self._b902_helpers:
+                self._b902_helpers[id(cls)] = _class_body_helpers(cls)
+            if node in self._b902_helpers[id(cls)]:
+                # A helper that only the class body calls, as in
+                # `x = make_property("x")`, gets its arguments from that call.
+                return
             if not actual_first_arg.startswith(("(", "*")):
                 actual_first_arg = repr(actual_first_arg)
             self.add_error(
@@ -6076,6 +6089,106 @@ class BugBearVisitor(ast.NodeVisitor):
             return True
         return None
 
+    def _b042_adds_args(self, node: ast.ClassDef, fun: ast.FunctionDef) -> bool:
+        """Whether `fun`, an `__init__` that only takes `self`, sets `self.args`.
+
+        `BaseException.__reduce__` calls the class with them, which then raises
+        a TypeError.
+        """
+        if not node.bases or len(fun.args.posonlyargs + fun.args.args) != 1:
+            return False
+        self_name = (fun.args.posonlyargs + fun.args.args)[0].arg
+        if _assigns_attribute(fun, f"{self_name}.args"):
+            return False
+        for statement in fun.body:
+            if not (
+                isinstance(statement, ast.Expr)
+                and isinstance(statement.value, ast.Call)
+                and isinstance(statement.value.func, ast.Attribute)
+                and statement.value.func.attr == "__init__"
+            ):
+                continue
+            call = statement.value
+            owner = statement.value.func.value
+            if (
+                isinstance(owner, ast.Call)
+                and isinstance(owner.func, ast.Name)
+                and owner.func.id == "super"
+            ):
+                # the first base's `__init__` comes first in the MRO
+                base, args = node.bases[0], call.args
+            elif (
+                call.args
+                and isinstance(call.args[0], ast.Name)
+                and call.args[0].id == self_name
+            ):
+                # a base class's `__init__`, like `Exception.__init__(self, ...)`
+                name = _dotted_name(owner)
+                bases = [base for base in node.bases if _dotted_name(base) == name]
+                if name is None or not bases:
+                    continue
+                base, args = bases[0], call.args[1:]
+            else:
+                continue
+            if self._b042_base_kind(base) is True:
+                # `*args` may be empty
+                return any(
+                    not isinstance(arg, ast.Starred) for arg in args
+                ) and self._b042_keeps_args(base)
+        return False
+
+    def _b042_keeps_args(
+        self, base: ast.expr, seen: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether what the `__init__` of an exception class gets ends up in `args`.
+
+        It does for the builtin ones. A class from this module has to pass something
+        on and not say itself how to pickle it. One from elsewhere may do either,
+        like `HTTPException` of werkzeug and starlette, which leaves `args` empty.
+        """
+        if self._call_from_module(
+            base, "builtins", set(BUILTIN_EXCEPTION_NAMES), unbound=True
+        ):
+            return True
+        if (
+            not isinstance(base, ast.Name)
+            or base.id in seen
+            or (local := self._module_class_defs().get(base.id)) is None
+            or not local.bases
+            or self._is_locally_shadowed("builtins", base.id, base.id)
+        ):
+            return False
+        methods = {
+            statement.name: statement
+            for statement in local.body
+            if isinstance(statement, ast.FunctionDef)
+        }
+        if (
+            "__reduce__" in methods
+            or "__reduce_ex__" in methods
+            or not self._b042_keeps_args(local.bases[0], seen | {base.id})
+        ):
+            return False
+        init = methods.get("__init__")
+        if init is None:
+            return True
+        positional = init.args.posonlyargs + init.args.args
+        if positional and _assigns_attribute(init, f"{positional[0].arg}.args"):
+            return _sets_own_args(init)
+        return any(
+            # `super().__init__(message)` or `Exception.__init__(self, message)`
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Attribute)
+            and child.func.attr == "__init__"
+            and (
+                bool(child.args)
+                if isinstance(child.func.value, ast.Call)
+                else len(child.args) > 1
+                and _dotted_name(child.func.value) == _dotted_name(local.bases[0])
+            )
+            for child in ast.walk(init)
+        )
+
     def check_for_b042(self, node: ast.ClassDef) -> None:  # noqa: C901 # too-complex
         if self._b042_class_kind(node) is not True:
             return
@@ -6132,7 +6245,10 @@ class BugBearVisitor(ast.NodeVisitor):
                 + keyword_arg_count
             )
             if expected_arg_count == 0:
-                # no arguments, don't need to call super().__init__()
+                # no arguments, don't need to call super().__init__(), but if it gets
+                # any, `copy` and `pickle` pass them to this `__init__` as well
+                if not has_reduce and self._b042_adds_args(node, fun):
+                    self.add_error("B042", fun)
                 return
 
             if _sets_own_args(fun):
@@ -7064,6 +7180,202 @@ def _implicit_string_concatenations(source: str) -> Iterator[tuple[int, int]]:
     yield from _ImplicitConcatenationFinder().find(tokens)
 
 
+def _class_scope_blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
+    """The blocks of `statement` that can run while a class body runs.
+
+    Those are the blocks of an `if`, a loop, a `with`, a `try` or a `match`,
+    apart from a branch that a constant test rules out. The body of a function
+    or of a nested class runs later or in another scope.
+    """
+    if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return []
+    dead = None
+    if isinstance(statement, (ast.If, ast.While)) and isinstance(
+        statement.test, ast.Constant
+    ):
+        # The `else` of `while True` never runs, a `break` skips it.
+        dead = statement.orelse if statement.test.value else statement.body
+    blocks = [getattr(statement, "body", [])]
+    blocks += [handler.body for handler in getattr(statement, "handlers", [])]
+    blocks += [case.body for case in getattr(statement, "cases", [])]
+    blocks += [getattr(statement, "orelse", []), getattr(statement, "finalbody", [])]
+    return [block for block in blocks if block and block is not dead]
+
+
+def _class_scope_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """Yield the statements of `body` and of the blocks nested in them."""
+    for statement in body:
+        yield statement
+        for block in _class_scope_blocks(statement):
+            yield from _class_scope_statements(block)
+
+
+def _class_scope_nodes(statement: ast.stmt) -> Iterator[ast.AST]:
+    """Yield what `statement` itself evaluates or binds while a class body runs.
+
+    Left out are the statements nested in it, see `_class_scope_blocks`, and
+    what runs later or in another scope: the body of a function, of a lambda
+    or of a nested class, a comprehension apart from its first iterable,
+    annotations and the value of a `type` alias.
+    """
+    todo: list[ast.AST] = [statement]
+    while todo:
+        node = todo.pop()
+        if node is not statement:
+            yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo += [*getattr(node, "decorator_list", []), *node.args.defaults]
+            todo += [d for d in node.args.kw_defaults if d is not None]
+        elif isinstance(node, ast.ClassDef):
+            todo += [*node.decorator_list, *node.bases]
+            todo += [keyword.value for keyword in node.keywords]
+        elif isinstance(
+            node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+        ):
+            todo.append(node.generators[0].iter)
+        elif isinstance(node, ast.AnnAssign):
+            if node.value is not None:
+                todo += [node.target, node.value]
+        elif sys.version_info >= (3, 12) and isinstance(node, ast.TypeAlias):
+            todo.append(node.name)
+        else:
+            todo += _live_children(node)
+
+
+def _live_children(node: ast.AST) -> Iterator[ast.AST]:
+    """Yield the parts of `node` that can run, without the nested statements."""
+    if isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant):
+        yield node.body if node.test.value else node.orelse
+    elif isinstance(node, ast.BoolOp):
+        for value in node.values:
+            yield value
+            # `False and x` and `True or x` never get to `x`.
+            if isinstance(value, ast.Constant) and bool(value.value) is isinstance(
+                node.op, ast.Or
+            ):
+                break
+    else:
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(child, ast.stmt):
+                yield child
+
+
+def _bound_name(node: ast.AST) -> str | None:
+    """The name that `node` binds or deletes in its scope, if it does that."""
+    if isinstance(node, ast.Name):
+        return None if isinstance(node.ctx, ast.Load) else node.id
+    if isinstance(node, ast.alias):
+        return node.asname or node.name.partition(".")[0]
+    # A function, a class, an `except ... as name` or a `match` pattern.
+    name = getattr(node, "name", None) or getattr(node, "rest", None)
+    return name if isinstance(name, str) else None
+
+
+class _ClassBodyScan(NamedTuple):
+    """What a class body does with the functions that it defines.
+
+    `holds` maps a name to the functions that it may hold where a statement
+    runs, and `sure` has the names that hold their one function for sure.
+    """
+
+    holds: dict[str, frozenset[ast.FunctionDef | ast.AsyncFunctionDef]]
+    sure: set[str]
+    called: set[ast.FunctionDef | ast.AsyncFunctionDef]
+    used_as_value: set[ast.FunctionDef | ast.AsyncFunctionDef]
+
+
+def _may_bind(statement: ast.stmt, nodes: list[ast.AST]) -> list[ast.AST]:
+    """The nodes that bind a name only if they run while `statement` does.
+
+    That is `:=`, and for a statement with blocks everything in it, because a
+    block, the target of a loop or the name of an `except` may not run.
+    """
+    nested = [
+        inner
+        for block in _class_scope_blocks(statement)
+        for inner in _class_scope_statements(block)
+    ]
+    if not nested:
+        return [node.target for node in nodes if isinstance(node, ast.NamedExpr)]
+    return [*nodes, *nested, *(n for s in nested for n in _class_scope_nodes(s))]
+
+
+def _scan_class_loads(
+    statement: ast.stmt, nodes: list[ast.AST], scan: _ClassBodyScan
+) -> None:
+    """Record the functions that `statement` calls and the ones that it reads."""
+    callees = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
+    callees.update(map(id, getattr(statement, "decorator_list", ())))
+    for node in nodes:
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            continue
+        functions = scan.holds.get(node.id, frozenset())
+        if id(node) not in callees:
+            scan.used_as_value.update(functions)
+        elif node.id in scan.sure:
+            scan.called.update(functions)
+
+
+def _scan_class_block(body: list[ast.stmt], scan: _ClassBodyScan) -> None:
+    """Record in `scan` what the statements of `body` do with the functions."""
+    for statement in body:
+        nodes = list(_class_scope_nodes(statement))
+        # What may not run leaves its names unsure from here on, and in the
+        # blocks of the statement too because a loop can run them again.
+        unsure = set()
+        for node in _may_bind(statement, nodes):
+            name = _bound_name(node) or ""
+            unsure.add(name)
+            scan.sure.discard(name)
+            functions = scan.holds.get(name, frozenset())
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions |= {node}
+            if functions:
+                scan.holds[name] = functions
+        _scan_class_loads(statement, nodes, scan)
+        for node in (*nodes, statement):
+            name = _bound_name(node) or ""
+            if name not in unsure:
+                scan.holds.pop(name, None)
+                scan.sure.discard(name)
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scan.holds[statement.name] = frozenset({statement})
+            scan.sure.add(statement.name)
+        for block in _class_scope_blocks(statement):
+            inner = scan._replace(holds=dict(scan.holds), sure=set(scan.sure))
+            _scan_class_block(block, inner)
+        if isinstance(statement, (ast.Raise, ast.Break, ast.Continue)):
+            # The rest of the block never runs.
+            break
+
+
+def _class_body_helpers(cls: ast.ClassDef) -> frozenset[ast.AST]:
+    """The functions of `cls` that only its own body calls.
+
+    Such a call runs while the class is created, with the plain function and
+    with the arguments written there, as in `x = make_property("x")` or a
+    method decorated with `@make_wrapper`. So the function is a helper of the
+    class body and not a method.
+
+    A call only counts where the name is sure to hold the function. The
+    function is no helper when the class body may also use it as a value, as
+    in `alias = helper`, or when the class reads an attribute of that name, as
+    in `self.helper()`, unless the name can't hold the function any more when
+    the class body ends, as after `value = property(**value())`.
+    """
+    scan = _ClassBodyScan({}, set(), set(), set())
+    _scan_class_block(cls.body, scan)
+    kept: set[ast.AST] = set().union(*scan.holds.values())
+    attributes = {
+        node.attr for node in ast.walk(cls) if isinstance(node, ast.Attribute)
+    }
+    return frozenset(
+        function
+        for function in scan.called - scan.used_as_value
+        if function not in kept or function.name not in attributes
+    )
+
+
 def _is_useless_operation(node: ast.expr) -> bool:
     """Whether a unary, arithmetic or boolean operation does nothing.
 
@@ -7286,6 +7598,16 @@ def _always_leaves(body: list[ast.stmt]) -> bool:
     if isinstance(last, ast.If):
         return _always_leaves(last.body) and _always_leaves(last.orelse)
     return isinstance(last, (ast.Return, ast.Raise, ast.Continue, ast.Break))
+
+
+def _assigns_attribute(node: ast.AST, name: str) -> bool:
+    """Whether something in `node` binds a dotted name like `self.args`."""
+    return any(
+        isinstance(child, ast.Attribute)
+        and isinstance(child.ctx, ast.Store)
+        and _dotted_name(child) == name
+        for child in ast.walk(node)
+    )
 
 
 def _sets_own_args(fun: ast.FunctionDef) -> bool:
@@ -8409,8 +8731,9 @@ error_codes = {
     "B041": Error(message=("B041 Repeated key-value pair in dictionary literal.")),
     "B042": Error(
         message=(
-            "B042 Exception class with `__init__` should pass all args to "
-            "`super().__init__()` to work in edge cases of `pickle` and `copy.copy()`. "
+            "B042 Exception class with `__init__` should pass its args, and only "
+            "those, to `super().__init__()` to work in edge cases of `pickle` and "
+            "`copy.copy()`. "
             "It should also not take any kwargs."
         )
     ),
