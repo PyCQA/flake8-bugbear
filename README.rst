@@ -114,6 +114,11 @@ results.  Use ``callable(x)`` for consistent results.
     if callable(x):
         x()
 
+``getattr(x, '__call__', None)`` is reported in the same way when only its truth
+is used, as in a condition or in ``bool(...)``, and when it is compared with
+``None``. It isn't when the method itself is used, as in
+``func = getattr(x, '__call__', x)``.
+
 More examples: `B004 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/tests/eval_files/b004.py>`_.
 
 .. _B005:
@@ -755,7 +760,7 @@ This is meant to be enabled by developers writing visitors using the ``ast`` mod
 
 .. _B909:
 
-**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)`` and ``map(function, x)`` are checked against ``x``.
+**B909**: **Was B038** - Found a mutation of a mutable loop iterable inside the loop body. Changes to the iterable of a loop such as calls to `list.remove()` or via `del` can cause unintended bugs. Loops over ``d.keys()``, ``d.values()`` and ``d.items()`` are checked against ``d``, since those are views of the dict rather than copies. Loops over ``enumerate(x)``, ``iter(x)``, ``filter(function, x)``, ``itertools.filterfalse(function, x)`` and ``map(function, x)`` are checked against ``x``, and loops over ``zip(x, y)`` against both ``x`` and ``y``.
 
 .. _B910:
 
@@ -820,6 +825,25 @@ check takes that implicit anchor as a mistake and asks for ``re.search`` (find
 the pattern anywhere) or ``re.fullmatch`` (require it to cover the whole
 string) instead. Only the module-level ``re.match`` call is reported; the
 ``match()`` method of a compiled pattern is left alone.
+
+.. _B918:
+
+**B918**: A variable bound only by ``for`` or ``async for`` targets is read
+after a loop in the same scope. The name retains the last value assigned by
+the loop, or may be unbound if the iterable was empty. This check also applies
+to search loops that use ``break``. To keep the result, initialize a separate
+name such as ``found = None`` before the loop and assign ``found = item``
+when the loop finds a match.
+
+Other bindings in the same scope suppress the warning. Names declared
+``global`` or ``nonlocal`` are skipped. The loop body, target, and ``else``
+are part of the loop, but a later loop's iterable is evaluated before that
+loop binds its target. The check skips a read in another branch of the same
+``if``, ``match`` or ``try`` when the branches are mutually exclusive. It does
+not follow control flow through calls, ``return``, ``raise``, ``break`` or
+``continue``. Nested function, lambda and class bodies do not count as reads in
+the enclosing scope. Decorators, defaults and bases do, and so do annotations
+that Python evaluates right away, except those of generic functions.
 
 .. _B950:
 
@@ -924,6 +948,10 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B918: add an optional check for reads of loop variables after a ``for`` or
+  ``async for`` loop (#79).
+* B909: also check loops over ``zip(x, y)`` for mutations of ``x`` and ``y``, as in
+  ``for old, new in zip(items, others): items.remove(old)``.
 * B046: detect shared mutable values in ``defaultdict.fromkeys()`` and
   ``ChainMap.fromkeys()``, and flag ``ChainMap()`` as a shared value.
 * B046: detect shared mutable values in ``dict.fromkeys()`` when the mapping
@@ -938,6 +966,7 @@ UNRELEASED
 * B023: don't report a function defined in a loop that is only passed to a call that
   is done with it on return, such as ``sorted(rows, key=by_order)``,
   ``re.sub(pattern, replace, text)`` or ``list(map(convert, rows))``, as for a lambda.
+* B909: check loops over ``itertools.filterfalse(function, x)`` for mutations of ``x``.
 * B909: also check loops over ``filter(function, x)`` and ``map(function, x)`` for
   mutations of ``x``, as in ``for item in filter(is_old, items): items.remove(item)``.
 * B909: detect calls to ``OrderedDict.move_to_end()`` while iterating over the
@@ -956,6 +985,8 @@ UNRELEASED
 * B014: report more standard library exceptions that are an alias or a
   subclass of a builtin one, as in ``except (ValueError, json.JSONDecodeError):``,
   ``except (OSError, socket.timeout):`` and ``except (OSError, os.error):``.
+* B047: recognize built-in exceptions imported under an alias when checking
+  for unreachable handlers.
 * B018, B031 and other checks that look up builtins: use the binding in effect at
   the call instead of the last one in the function or class. For example, ``len([])``
   in a class body is reported even if the class defines ``len()`` after it.
@@ -983,8 +1014,16 @@ UNRELEASED
   unpacked arguments can contain multiple iterables of different lengths.
 * B911: don't report ``itertools.batched()`` with an infinite iterator such as
   ``itertools.count()``, whose batches are all complete.
+* B905, B911, B912: don't take ``itertools.repeat(*args)`` for an infinite iterator,
+  since the unpacked arguments may include ``times``.
 * B024, B027: recognize abstract members that are assigned in the class body, such as
-  ``name = abc.abstractproperty()`` or ``name = property(abstractmethod(function))``.
+  ``name = abc.abstractproperty()``, ``name = property(abstractmethod(function))`` or
+  ``name = functools.partialmethod(abstractmethod(function))``, also when several are
+  assigned at once, as in ``a, b = abc.abstractproperty(), abc.abstractproperty()``.
+* B004: don't report ``getattr(x, "__call__", default)`` when the method itself
+  is used, as in ``func = getattr(x, "__call__", x)`` or
+  ``iscoroutinefunction(getattr(x, "__call__", x))``. It is still reported as a
+  condition and when it is compared with ``None``.
 * B018: don't report ``all()``, ``any()``, ``tuple()`` and the other builtins that go
   through their argument when it is a generator expression that calls a function
   for the items or assigns a name with ``:=``, as in

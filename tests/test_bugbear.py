@@ -75,7 +75,7 @@ def test_eval(
             for e in bbc.run()
             if (
                 test.startswith(e[2][:4])
-                or e[2][:4] not in ("B914", "B915", "B916", "B950")
+                or e[2][:4] not in ("B914", "B915", "B916", "B918", "B950")
             )
         ]
     errors.sort()
@@ -133,6 +133,51 @@ def test_b917_selection(tmp_path, selection, expected_count):
     )
     assert result.returncode == bool(expected_count), result.stderr
     assert result.stdout.count("B917") == expected_count
+
+
+@pytest.mark.parametrize(
+    "selection, expected_count",
+    [([], 0), (["--select=B918"], 1), (["--extend-select=B918"], 1)],
+)
+def test_b918_selection(tmp_path, selection, expected_count):
+    path = tmp_path / "loop.py"
+    path.write_text("for x in range(5):\n    print(x)\nprint(x)\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "flake8", "--isolated", *selection, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == bool(expected_count), result.stderr
+    assert result.stdout.count("B918") == expected_count
+
+
+def test_b918_long_elif_chain():
+    source = "if condition:\n    for item in items:\n        print(item)\n"
+    source += "elif condition:\n    pass\n" * 299
+    source += "elif item:\n    print(item)\nelse:\n    print(item)\nprint(item)\n"
+    lines = source.splitlines(keepends=True)
+    checker = BugBearChecker(
+        tree=ast.parse(source), lines=lines, options=Namespace(select=["B918"])
+    )
+    reports = [error[:2] for error in checker.run() if error[2].startswith("B918")]
+    assert reports == [(len(lines), 6)]
+
+
+@pytest.mark.parametrize("future_annotations", [False, True])
+def test_b918_definition_annotations(future_annotations):
+    source = "for annotation in [int]:\n    print(annotation)\n"
+    source += "def f(value: annotation) -> annotation:\n    pass\n"
+    if future_annotations:
+        source = "from __future__ import annotations\n" + source
+    checker = BugBearChecker(
+        tree=ast.parse(source),
+        lines=source.splitlines(keepends=True),
+        options=Namespace(select=["B918"]),
+    )
+    reports = [error for error in checker.run() if error[2].startswith("B918")]
+    eager_annotations = sys.version_info < (3, 14) and not future_annotations
+    assert len(reports) == (2 if eager_annotations else 0)
 
 
 @pytest.mark.parametrize("code", ["B014", "B047"])
