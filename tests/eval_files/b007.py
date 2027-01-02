@@ -433,6 +433,20 @@ def shadowed_builtins(code, eval, locals):
         locals()
 
 
+# The loop target can read a loop variable, too.
+for i, out[i] in enumerate(values):
+    pass
+
+for key, (table[key], _) in pairs:
+    pass
+
+for obj, obj.parent in pairs:
+    pass
+
+for i, out[j] in enumerate(values):  # B007: 4, "i"
+    pass
+
+
 # A variable that has a default before the loop and is read after it is used (#68).
 def index_of_first_match(items):
     index = -1
