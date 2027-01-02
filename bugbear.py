@@ -911,7 +911,9 @@ def _reads_name(node: ast.AST, name: str) -> bool:
 def _header_reads_before_binding(node: ast.AST, name: str) -> bool | None:
     """Like `_reads_before_binding`, for `node` without the blocks in it."""
     header = [node]
-    if hasattr(node, "body") and not isinstance(node, (*FUNCTION_NODES, ast.ClassDef)):
+    if (hasattr(node, "body") or isinstance(node, ast.Match)) and not isinstance(
+        node, (*FUNCTION_NODES, ast.ClassDef)
+    ):
         header = [
             child
             for child in ast.iter_child_nodes(node)
@@ -960,6 +962,23 @@ def _reads_before_binding(body: list[ast.stmt], name: str) -> bool | None:
         if None not in results and (
             isinstance(statement, (ast.With, ast.AsyncWith))
             or (isinstance(statement, ast.If) and statement.orelse)
+            or (
+                isinstance(statement, ast.Match)
+                and statement.cases[-1].guard is None
+                and isinstance(statement.cases[-1].pattern, ast.MatchAs)
+                and statement.cases[-1].pattern.pattern is None
+            )
+        ):
+            return False
+        if isinstance(statement, (ast.Try, ast.TryStar)) and (
+            _reads_before_binding(statement.finalbody, name) is False
+            or (
+                _reads_before_binding(statement.body + statement.orelse, name) is False
+                and all(
+                    _clause_reads_before_binding(handler, name) is False
+                    for handler in statement.handlers
+                )
+            )
         ):
             return False
     return None

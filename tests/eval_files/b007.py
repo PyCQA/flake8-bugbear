@@ -582,3 +582,70 @@ def default_in_another_branch(items, flag):
         for index in items:  # B007: 12, "index"
             pass
     return index
+
+
+def rebound_in_every_part_of_a_try(items, value):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    try:
+        index = int(value)
+    except ValueError:
+        index = 2
+    return index
+
+
+def rebound_in_finally(items, value):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    try:
+        print(value)
+    finally:
+        index = 2
+    return index
+
+
+def not_rebound_in_a_handler(items, value):
+    index = 0
+    for index in items:
+        pass
+    try:
+        index = int(value)
+    except ValueError:
+        pass
+    return index
+
+
+def rebound_in_one_case(items, value):
+    index = 0
+    for index in items:
+        pass
+    match value:
+        case 1:
+            index = 5
+    return index
+
+
+def rebound_in_every_case(items, value):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    match value:
+        case 1:
+            index = 5
+        case _:
+            index = 6
+    return index
+
+
+def rebound_in_every_case_but_the_last_has_a_guard(items, value):
+    index = 0
+    for index in items:
+        pass
+    match value:
+        case 1:
+            index = 5
+        case _ if value:
+            index = 6
+    return index
