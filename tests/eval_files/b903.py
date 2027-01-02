@@ -135,3 +135,15 @@ class NoWarningsVariableArguments:
         self.name = name
         self.args = args
         self.kwargs = kwargs
+
+
+class NoWarningsKeywordOnlyArguments:
+    def __init__(self, *, foo, bar=None):
+        self.foo = foo
+        self.bar = bar
+
+
+class NoWarningsMixedKeywordOnlyArguments:
+    def __init__(self, foo, *, bar):
+        self.foo = foo
+        self.bar = bar

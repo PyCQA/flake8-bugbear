@@ -956,6 +956,8 @@ Change Log
 UNRELEASED
 ~~~~~~~~~~
 
+* B903: don't flag classes whose ``__init__`` takes keyword-only arguments,
+  since a namedtuple can't.
 * B042: report an exception whose ``__init__`` takes no arguments but passes some
   to ``super().__init__()``, as in ``def __init__(self): super().__init__("no data")``.
   Copying or unpickling it raises a ``TypeError``.
