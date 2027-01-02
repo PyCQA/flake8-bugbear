@@ -5183,8 +5183,8 @@ class BugBearVisitor(ast.NodeVisitor):
             for d in init.decorator_list
         ):
             return
-        # a namedtuple can't take a variable number of arguments
-        if init.args.vararg or init.args.kwarg:
+        # a namedtuple can't take variable or keyword-only arguments
+        if init.args.vararg or init.args.kwarg or init.args.kwonlyargs:
             return
         # Only direct assignments to the new instance describe its stored fields.
         for stmt in init.body:
