@@ -445,3 +445,207 @@ for obj, obj.parent in pairs:
 
 for i, out[j] in enumerate(values):  # B007: 4, "i"
     pass
+
+
+# A variable that has a default before the loop and is read after it is used (#68).
+def index_of_first_match(items):
+    index = -1
+    for index, item in enumerate(items):
+        if item:
+            break
+    return items[index:]
+
+
+def last_item(items):
+    item: str | None = None
+    for item in items:
+        pass
+    if item is not None:
+        print(item)
+
+
+def count_lines(path):
+    count = 0
+    with open(path) as file:
+        for count, _ in enumerate(file, start=1):
+            pass
+    return count
+
+
+def two_defaults(items):
+    first = last = None
+    for first, last in items:
+        pass
+    return [x for x in items if x not in (first, last)]
+
+
+def default_read_by_augmented_assignment(items):
+    index = 0
+    for index, item in enumerate(items):
+        print(item)
+    index += 1
+
+
+def read_in_one_branch(items, flag):
+    index = 0
+    for index, item in enumerate(items):
+        print(item)
+    if flag:
+        index = 5
+    return index
+
+
+async def async_for_with_default(items):
+    item = None
+    async for item in items:
+        pass
+    return item
+
+
+def annotations_around_the_loop(items):
+    index = 0
+    index: int
+    for index, item in enumerate(items):
+        print(item)
+    index: int
+    return index
+
+
+def no_default(items):
+    for index, item in enumerate(items):  # B007: 8, "index"
+        print(item)
+    return index
+
+
+def default_not_read_after_the_loop(items):
+    index = 0
+    print(index)
+    for index, item in enumerate(items):  # B007: 8, "index"
+        print(item)
+
+
+def rebound_before_the_read(items, flag):
+    index = 0
+    for index, item in enumerate(items):  # B007: 8, "index"
+        print(item)
+    if flag:
+        index = 1
+    else:
+        index = 2
+    return index
+
+
+def reused_by_the_next_loop(items):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    for index in items:
+        print(index)
+
+
+def comprehension_variable_of_the_same_name(items):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    return [index for index in items]
+
+
+def handler_variable_of_the_same_name(items):
+    error = None
+    for error in items:  # B007: 8, "error"
+        pass
+    try:
+        print()
+    except ValueError as error:
+        print(error)
+
+
+def bound_by_another_loop_before(items):
+    for index in items:
+        print(index)
+    for index in items:  # B007: 8, "index"
+        pass
+    return index
+
+
+def annotation_without_a_default(items):
+    index: int
+    for index in items:  # B007: 8, "index"
+        pass
+    return index
+
+
+def default_in_another_branch(items, flag):
+    if flag:
+        index = 0
+    else:
+        for index in items:  # B007: 12, "index"
+            pass
+    return index
+
+
+def rebound_in_every_part_of_a_try(items, value):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    try:
+        index = int(value)
+    except ValueError:
+        index = 2
+    return index
+
+
+def rebound_in_finally(items, value):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    try:
+        print(value)
+    finally:
+        index = 2
+    return index
+
+
+def not_rebound_in_a_handler(items, value):
+    index = 0
+    for index in items:
+        pass
+    try:
+        index = int(value)
+    except ValueError:
+        pass
+    return index
+
+
+def rebound_in_one_case(items, value):
+    index = 0
+    for index in items:
+        pass
+    match value:
+        case 1:
+            index = 5
+    return index
+
+
+def rebound_in_every_case(items, value):
+    index = 0
+    for index in items:  # B007: 8, "index"
+        pass
+    match value:
+        case 1:
+            index = 5
+        case _:
+            index = 6
+    return index
+
+
+def rebound_in_every_case_but_the_last_has_a_guard(items, value):
+    index = 0
+    for index in items:
+        pass
+    match value:
+        case 1:
+            index = 5
+        case _ if value:
+            index = 6
+    return index

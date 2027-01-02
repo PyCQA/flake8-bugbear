@@ -159,7 +159,9 @@ More examples: `B006 tests <https://github.com/PyCQA/flake8-bugbear/blob/main/te
 **B007**: Loop control variable not used within the loop body.  If this is
 intended, start the name with an underscore.  Loops that call ``locals()``,
 ``vars()``, or ``eval()`` or ``exec()`` without namespaces are not reported,
-since these can read any local variable.
+since these can read any local variable.  A variable that is assigned a default
+before the loop and read after it is not reported either, as in ``index = -1``
+before ``for index, item in enumerate(items):`` and ``return index`` after it.
 
 .. code-block:: python
 
@@ -1044,6 +1046,9 @@ UNRELEASED
 * B902: don't report a function that only the class body calls, such as a
   factory or a decorator the class defines for its own methods, as in
   ``db_for_read = _router_func("db_for_read")``.
+* B007: don't report a loop variable that is assigned a default before the loop and
+  read after it, as in ``index = -1``, ``for index, item in enumerate(items): ...``
+  and ``return index`` (#68).
 
 26.12.30
 ~~~~~~~~

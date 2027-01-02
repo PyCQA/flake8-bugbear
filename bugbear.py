@@ -876,6 +876,114 @@ def _binds_name(body: list[ast.stmt], name: str, module: str) -> bool:
     return bound > imported
 
 
+def _child_blocks(node: ast.AST) -> Iterator[list[ast.stmt]]:
+    """The statement lists directly in `node`, such as the two of an ``if``."""
+    for child in (
+        node,
+        *getattr(node, "handlers", ()),
+        *getattr(node, "cases", ()),
+    ):
+        for field_name in ("body", "orelse", "finalbody"):
+            if block := getattr(child, field_name, None):
+                yield block
+
+
+def _reads_name(node: ast.AST, name: str) -> bool:
+    """Whether evaluating `node` reads `name` from the scope that `node` is in."""
+    if isinstance(node, ast.Name):
+        return node.id == name and isinstance(node.ctx, ast.Load)
+    if isinstance(node, ast.AugAssign) and is_name(node.target, name):
+        return True
+    children: Iterable[ast.AST] = ast.iter_child_nodes(node)
+    if isinstance(node, FUNCTION_NODES):
+        children = _definition_expressions(node)
+    elif isinstance(
+        node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+    ) and any(
+        name in names_from_assignments(generator.target)
+        for generator in node.generators
+    ):
+        # Only the first iterable is evaluated outside the comprehension.
+        children = [node.generators[0].iter]
+    return any(_reads_name(child, name) for child in children)
+
+
+def _header_reads_before_binding(node: ast.AST, name: str) -> bool | None:
+    """Like `_reads_before_binding`, for `node` without the blocks in it."""
+    header = [node]
+    if (hasattr(node, "body") or isinstance(node, ast.Match)) and not isinstance(
+        node, (*FUNCTION_NODES, ast.ClassDef)
+    ):
+        header = [
+            child
+            for child in ast.iter_child_nodes(node)
+            if not isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
+        ]
+    if any(_reads_name(child, name) for child in header):
+        return True
+    if _directly_bound_name(node) == name or any(
+        name in _module_bound_names(child) for child in header
+    ):
+        return False
+    return None
+
+
+def _clause_reads_before_binding(
+    clause: ast.ExceptHandler | ast.match_case, name: str
+) -> bool | None:
+    """Like `_reads_before_binding`, for an ``except`` or ``case`` clause."""
+    result = _header_reads_before_binding(clause, name)
+    return _reads_before_binding(clause.body, name) if result is None else result
+
+
+def _reads_before_binding(body: list[ast.stmt], name: str) -> bool | None:
+    """Whether `body` may read the value that `name` has before it.
+
+    False if `body` binds `name` first, None if it does neither."""
+    for statement in body:
+        if isinstance(statement, ast.AnnAssign) and statement.value is None:
+            continue
+        result = _header_reads_before_binding(statement, name)
+        if result is not None:
+            return result
+        if isinstance(statement, (*FUNCTION_NODES, ast.ClassDef)):
+            continue
+        results = [
+            _reads_before_binding(block, name)
+            for field_name in ("body", "orelse", "finalbody")
+            if (block := getattr(statement, field_name, None))
+        ]
+        for clause_field in ("handlers", "cases"):
+            for clause in getattr(statement, clause_field, ()):
+                results.append(_clause_reads_before_binding(clause, name))
+        if True in results:
+            return True
+        # One of these blocks always runs, so the name is always bound.
+        if None not in results and (
+            isinstance(statement, (ast.With, ast.AsyncWith))
+            or (isinstance(statement, ast.If) and statement.orelse)
+            or (
+                isinstance(statement, ast.Match)
+                and statement.cases[-1].guard is None
+                and isinstance(statement.cases[-1].pattern, ast.MatchAs)
+                and statement.cases[-1].pattern.pattern is None
+            )
+        ):
+            return False
+        if isinstance(statement, (ast.Try, ast.TryStar)) and (
+            _reads_before_binding(statement.finalbody, name) is False
+            or (
+                _reads_before_binding(statement.body + statement.orelse, name) is False
+                and all(
+                    _clause_reads_before_binding(handler, name) is False
+                    for handler in statement.handlers
+                )
+            )
+        ):
+            return False
+    return None
+
+
 def _nested_tables(table: Any, deep: bool) -> Iterator[Any]:
     """Tables of the functions nested in `table`, looking through class bodies and
     the annotation and type parameter scopes of Python 3.12+."""
@@ -2645,8 +2753,41 @@ class BugBearVisitor(ast.NodeVisitor):
         if unused_names and self._reads_scope_by_name(node.body + node.orelse):
             return
         for name in sorted(unused_names):
+            if self._replaces_default(node, name):
+                continue
             n = targets.names[name][0]
             self.add_error("B007", n, name)
+
+    def _replaces_default(self, loop: ast.For | ast.AsyncFor, name: str) -> bool:
+        """Whether `name` is assigned a default before `loop` and read after it, as
+        in ``index = -1``, ``for index, item in enumerate(items): ...`` and
+        ``return index``. All three have to be in the same block."""
+        before: list[ast.stmt] = []
+        after: list[ast.stmt] = []
+        statement: ast.stmt = loop
+        for parent in reversed(self.node_stack[:-1]):
+            for block in _child_blocks(parent):
+                if statement in block:
+                    index = block.index(statement)
+                    before = block[:index] + before
+                    after += block[index + 1 :]
+            # A `with` block belongs to the block it is in, as it runs along with it.
+            if not isinstance(parent, (ast.With, ast.AsyncWith)):
+                break
+            statement = parent
+        for earlier in reversed(before):
+            if isinstance(earlier, ast.AnnAssign) and earlier.value is None:
+                continue
+            if name in _module_bound_names(earlier):
+                targets: list[ast.expr] = []
+                if isinstance(earlier, ast.Assign):
+                    targets = earlier.targets
+                elif isinstance(earlier, ast.AnnAssign):
+                    targets = [earlier.target]
+                return any(
+                    name in names_from_assignments(target) for target in targets
+                ) and bool(_reads_before_binding(after, name))
+        return False
 
     def _reads_scope_by_name(self, body: list[ast.stmt]) -> bool:
         """Whether `body` has a call that can read any variable of its scope:
